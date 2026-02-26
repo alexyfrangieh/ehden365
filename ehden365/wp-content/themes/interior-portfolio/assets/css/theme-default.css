@@ -1,0 +1,728 @@
+/* theme-default.css */
+
+
+/*--------------------------------------------------
+=>> Common - Begining Css
+--------------------------------------------------*/
+
+blockquote {
+	border-left: 3px solid #fcaa52;
+}
+.wp-block-pullquote blockquote {
+	border-left: 0;
+    border-top: 3px solid #fcaa52;
+}
+td a {
+	color: #fcaa52;
+}
+input[type="text"]:focus, input[type="email"]:focus, input[type="url"]:focus, input[type="password"]:focus, input[type="search"]:focus, input[type="number"]:focus, input[type="tel"]:focus, input[type="range"]:focus, input[type="date"]:focus, input[type="month"]:focus, input[type="week"]:focus, input[type="time"]:focus, input[type="datetime"]:focus, input[type="datetime-local"]:focus, input[type="color"]:focus, textarea:focus, select:focus, form-control:focus {
+    color: #ddd;
+	outline: thin dotted !important;
+}
+button:focus, input[type="button"]:focus, input[type="submit"]:focus {
+	outline: thin dotted !important;
+}
+button,
+input[type="button"],
+input[type="submit"] {
+	background-color: #fcaa52;
+}
+.btn-default, 
+.btn-default-dark, 
+.btn-light:hover, 
+.btn-light:focus { 
+	background: #fcaa52; 
+}
+.btn-light { 
+	color: #fcaa52; 
+}
+.btn-border, 
+.btn-border:hover, 
+.btn-border:focus { 
+	border: 2px solid #fcaa52; 
+}
+.btn-border:hover, 
+.btn-border:focus {
+	background: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Navbar
+--------------------------------------------------*/
+
+.navbar .nav .menu-item .nav-link:hover, 
+.navbar .nav .menu-item .nav-link:focus, 
+.navbar.header-fixed-top .nav .menu-item .nav-link:hover, 
+.navbar.header-fixed-top .nav .menu-item .nav-link:focus, 
+.navbar.navbar-header-wrap .nav .menu-item .nav-link:hover, 
+.navbar.navbar-header-wrap .nav .menu-item .nav-link:focus, 
+.navbar.navbar-header-wrap.header-fixed-top .nav .menu-item .nav-link:hover, 
+.navbar.navbar-header-wrap.header-fixed-top .nav .menu-item .nav-link:focus {
+    color: #fcaa52;
+}
+.navbar .nav .menu-item.active > .nav-link, 
+.navbar.header-fixed-top .nav .menu-item.active > .nav-link,
+.navbar.navbar-header-wrap .nav .menu-item.active > .nav-link, 
+.navbar.navbar-header-wrap.header-fixed-top .nav .menu-item.active > .nav-link {
+    color: #fcaa52;
+}
+.navbar .nav .menu-item .dropdown-item:hover, 
+.navbar .nav .menu-item .dropdown-item:focus, 
+.navbar.navbar-header-wrap .nav .menu-item .dropdown-item:hover, 
+.navbar.navbar-header-wrap .nav .menu-item .dropdown-item:focus {
+    background-color: #fcaa52;
+}
+.navbar .nav .dropdown-menu .menu-item.active .dropdown-item {
+    background-color: #fcaa52;
+}
+.navbar .nav .dropdown-menu > .menu-item > ul.dropdown-menu .menu-item.active .dropdown-item {
+    background-color: #fcaa52;
+}
+.navbar.navbar-header-wrap.header-fixed-top .nav .btn-border {
+    border: 2px solid #fcaa52;
+}
+.navbar .nav .dropdown-menu > .menu-item > ul.dropdown-menu .menu-item.active .dropdown-item {
+    background-color: #fcaa52;
+}
+.navbar .nav .dropdown-menu > .menu-item > ul.dropdown-menu > .menu-item > .dropdown-item:hover, 
+.navbar .nav .dropdown-menu > .menu-item > ul.dropdown-menu > .menu-item > .dropdown-item:focus {
+    background-color: #fcaa52;
+}
+.navbar.navbar-header-wrap.header-fixed-top .nav .btn-border {
+    border: 2px solid #fcaa52;
+}
+.navbar.navbar-header-wrap .nav .btn-border:hover, 
+.navbar.navbar-header-wrap .nav .btn-border:focus, 
+.navbar.navbar-header-wrap.header-fixed-top .nav .btn-border:hover, 
+.navbar.navbar-header-wrap.header-fixed-top .nav .btn-border:focus {
+    background: #fcaa52;
+	color: #ffffff;
+	border: 2px solid #fcaa52;	
+}
+.navbar .nav .menu-item:hover .nav-link, 
+.navbar .nav .menu-item.active .nav-link {
+    color: #fcaa52;
+}
+/*Add Menu*/
+.navbar .nav .menu-item .nav-link.add-menu {
+    border: 2px solid #fcaa52;
+}
+.navbar .nav .menu-item .nav-link.add-menu:hover, 
+.navbar .nav .menu-item .nav-link.add-menu:focus {
+	background-color: #fcaa52;
+}
+.navbar.navbar-header-wrap .nav .menu-item .nav-link.add-menu {
+	background: transparent;
+	border: 2px solid #fff;	
+} 
+.navbar.navbar-header-wrap.header-fixed-top .nav .menu-item .nav-link.add-menu {
+	border: 2px solid #fcaa52;
+}
+.navbar.navbar-header-wrap .nav .menu-item .nav-link.add-menu:hover, 
+.navbar.navbar-header-wrap .nav .menu-item .nav-link.add-menu:focus, 
+.navbar.navbar-header-wrap.header-fixed-top .nav .menu-item .nav-link.add-menu:hover, 
+.navbar.navbar-header-wrap.header-fixed-top .nav .menu-item .nav-link.add-menu:focus {
+    background: #fcaa52;
+	color: #ffffff;
+	border: 2px solid #fcaa52;	
+}
+
+.navbar-toggler:focus {
+    outline: 2px dotted #fcaa52 !important;
+}
+
+/*--------------------------------------------------
+=>> Header Center Logo with Navbar
+--------------------------------------------------*/
+
+.navbar.navbar-header-center {
+	border-bottom: 2px solid #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Theme Combined Classes
+--------------------------------------------------*/
+
+.theme-bg-default { background-color: #fcaa52 !important; }
+.text-default { color: #fcaa52 !important; }
+.entry-header .entry-title a:hover, 
+.entry-header .entry-title a:focus { 
+	color: #fcaa52 !important; 
+}
+
+/*--------------------------------------------------
+=>> Theme Main Slider
+--------------------------------------------------*/
+
+.theme-slider-content .sub-title { 
+	color: #fcaa52; 
+}
+.theme-slider-content .theme-caption-bg2 .sub-title { 
+    background-color: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Slider Next/Prev Button Styles
+--------------------------------------------------*/
+
+.owl-carousel .owl-prev, 
+.owl-carousel .owl-next, 
+.owl-carousel .owl-prev:hover, 
+.owl-carousel .owl-prev:focus, 
+.owl-carousel .owl-next:hover, 
+.owl-carousel .owl-next:focus, 
+.theme-sponsors .owl-carousel .owl-prev:hover, 
+.theme-sponsors .owl-carousel .owl-next:hover { 
+	background-color: #fcaa52;
+}
+.owl-theme .owl-dots .owl-dot.active span {
+	background-color: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Theme Page Header Area
+--------------------------------------------------*/
+
+.page-breadcrumb > li a { color: #fcaa52; }
+
+/*--------------------------------------------------
+=>> Theme Section Title & Subtitle
+--------------------------------------------------*/
+
+.theme-separator-line-horrizontal-full::before {
+    color: #fcaa52;
+}
+.theme-section-module .theme-section-subtitle {
+	color: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Theme Info Area
+--------------------------------------------------*/	
+
+.theme-info-area i.icon,
+.theme-info-area .media:hover .info-details, 
+.theme-info-area .media:focus .info-details {
+	color: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Theme Service Area
+--------------------------------------------------*/
+
+.theme-services .service-content-thumbnail a { color: #fcaa52; }
+.theme-services .service-content-thumbnail i.fa { 
+	color: #fcaa52;
+}
+.theme-services .service-title a:hover, 
+.theme-services .service-title a:focus { 
+	color: #fcaa52;
+}
+.theme-services .service-content-thumbnail-two, .theme-services .service-content-thumbnail-two a {
+    color: #fcaa52;
+}
+/*--------------------------------------------------
+=>> Theme Service Area
+--------------------------------------------------*/
+
+.theme-services.vrsn-three .service-content::before {
+    background: #fcaa52;
+}
+.theme-services.vrsn-three .service-links a {
+	background: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Theme Project Area
+--------------------------------------------------*/
+
+.theme-project .theme-project-content:hover { 
+	background-color: #fcaa52; 
+}
+.theme-project .theme-project-content:hover .content-area:before {
+    border-color: transparent transparent #fcaa52 transparent;
+}
+.theme-project .theme-project-content .theme-project-title, 
+.theme-project .theme-project-content .theme-project-title a, 
+.theme-project .theme-project-content .theme-project-title a:hover, 
+.theme-project .theme-project-content .theme-project-title a:focus { 
+	color: #fcaa52; 
+}
+
+
+/*--------------------------------------------------
+=>> Theme Testimonial Area
+--------------------------------------------------*/
+
+.theme-testimonial-block, 
+.theme-testimonial-block:hover { 
+	border-top: 3px solid #fcaa52 !important;
+}
+.theme-testimonial-block::after {
+    color: #fcaa52;
+}
+.testimonial-content.vrsn-two::before {
+    background: #fcaa52;
+}
+.theme-testimonial-block .name, 
+.theme-testimonial-block .name a, 
+.theme-testimonial-block .name a:hover, 
+.theme-testimonial-block .name a:focus {
+	color: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Theme Blog Area
+--------------------------------------------------*/
+
+.theme-blog.vrsn-three .post:hover {
+    border-bottom: 4px solid #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> 404 Error Page Area
+--------------------------------------------------*/
+
+.theme-error-page .error-title b, 
+.theme-error-page .error-title i { 
+	color: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Theme Blog Sidebar 
+--------------------------------------------------*/
+
+.theme-blog .post-thumbnail img { border-bottom: 4px solid #fcaa52; }
+.entry-content a { color: #fcaa52; }
+
+/*--------------------------------------------------
+=>> Theme Blog Meta Info
+--------------------------------------------------*/
+
+.media .posted-on time.days {
+    background-color: #fcaa52;
+}
+.entry-meta span:after { 	
+	color: #fcaa52;
+}
+.entry-meta a { 
+	color: #fcaa52; 
+}
+.more-link {
+	background: #fcaa52;
+}
+.entry-meta .tag-links a {
+    background-color: #fcaa52;
+}
+.more-link {
+	background: #fcaa52;
+}
+.pagination a:hover, 
+.pagination a.active, 
+.page-links a:hover, 
+.post-nav-links a:hover, 
+.post-nav-links .post-page-numbers.current { 
+	background-color: #fcaa52; 
+	border: 1px solid #fcaa52; 
+}
+.pagination .nav-links .page-numbers.current, 
+.navigation.pagination .nav-links .page-numbers:hover, 
+.navigation.pagination .nav-links .page-numbers:focus {
+	background-color: #fcaa52; 
+	border: 1px solid #fcaa52; 
+}
+.comment-detail-title a:hover, 
+.comment-detail-title a:focus { 
+	color: #fcaa52; 
+}
+.comment-detail-title .comment-date a {
+    color: #fcaa52;
+}
+.comment-detail-title .comment-date a:hover { color: #fcaa52; }
+.pull-left-comment img { 
+	border: 3px solid #fcaa52; 
+}
+.reply a {
+    border: 2px solid #fcaa52;
+}
+.reply a:hover, .reply a:focus { 
+	border: 2px solid #fcaa52;
+	background-color: #fcaa52;
+}
+.logged-in-as a {		
+	color: #fcaa52;		
+}
+.theme-comment-title h4:after {
+    background: #fcaa52;
+}
+/*Logged-in-color*/
+.logged-in-color a {
+	color: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Theme Widgets Area
+--------------------------------------------------*/
+
+.widget a:hover, 
+.widget a:focus, 
+.footer-sidebar .widget_rss ul li .rsswidget:hover, 
+.footer-sidebar .widget_rss ul li .rsswidget:focus { 
+	color: #fcaa52; 
+}
+.sidebar .widget .widget-title, 
+.sidebar .widget .wp-block-heading, 
+.sidebar .widget .wp-block-search .wp-block-search__label {
+    border-left: 5px solid #fcaa52;
+}
+.widget .widget-title:after, 
+.widget .wp-block-heading:after {
+    background: #fcaa52;
+}
+.widget_archive li, .widget_categories li, .widget_links li, 
+.widget_meta li, .widget_nav_menu li, .widget_pages li, 
+.widget_recent_comments li, .widget_recent_entries li {
+    color: #fcaa52;
+}
+.widget button[type="submit"], 
+.btn-success {
+    background-color: #fcaa52;
+	border-color: #fcaa52;
+}
+.widget .tagcloud a:hover, 
+.widget .tagcloud a:focus {
+    background-color: #fcaa52;
+    border: 1px solid #fcaa52;
+}
+address i { 
+	color: #fcaa52;
+}
+/*wp-block-search*/
+.wp-block-search .wp-block-search__button {
+    background: #fcaa52;
+    border: 1px solid #fcaa52;
+}
+/*wp-block-calendar*/
+.wp-calendar-nav .wp-calendar-nav-prev > a, 
+.wp-calendar-nav .wp-calendar-nav-next > a {
+    color: #fcaa52;
+}
+.wp-calendar-nav .wp-calendar-nav-prev > a:hover, 
+.wp-calendar-nav .wp-calendar-nav-next > a:hover, 
+.wp-calendar-nav .wp-calendar-nav-prev > a:focus, 
+.wp-calendar-nav .wp-calendar-nav-next > a:focus {
+    color: #fcaa52;
+}
+/*wp-block-latest-comments*/
+.wp-block-latest-comments__comment-date {
+    color: #fcaa52;
+}
+
+	
+/*--------------------------------------------------------------		
+## Captions		
+--------------------------------------------------------------*/		
+
+.wp-caption-text a { color: #fcaa52; }		
+
+
+/*--------------------------------------------------
+=>> Site Footer Area
+--------------------------------------------------*/
+
+.site-footer {
+	border-top: 3px solid #fcaa52;
+	border-bottom: 3px solid #fcaa52;
+}
+.footer-sidebar .widget a:hover, 
+.footer-sidebar .widget a:focus { 
+	color: #fcaa52; 
+}
+
+/*--------------------------------------------------
+=>> Theme Site Info Area
+--------------------------------------------------*/
+
+.site-info a { color: #fcaa52; }
+
+/*--------------------------------------------------
+=>> Sidebar Widget Style Css According to WordPress 5.8
+--------------------------------------------------*/
+
+.sidebar .widget .wp-block-group .wp-block-tag-cloud a:hover, 
+.sidebar .widget .wp-block-group .wp-block-tag-cloud a:focus {
+    background-color: #fcaa52;
+    border: 1px solid #fcaa52;
+}
+.sidebar .widget .wp-block-group ul li a:hover, 
+.sidebar .widget .wp-block-group ol li a:hover,
+.sidebar .widget .wp-block-group ul li a:focus, 
+.sidebar .widget .wp-block-group ol li a:focus {
+    color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .logged-in a, 
+.sidebar .widget .wp-block-group .logged-out a {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .wp-block-media-text a {
+    color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .wp-block-pullquote cite a {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .wp-block-code a {
+	color: #fcaa52;
+}
+.wp-block-latest-comments .wp-block-latest-comments__comment-author:hover, 
+.wp-block-latest-comments .wp-block-latest-comments__comment-author:focus, 
+.wp-block-latest-comments .wp-block-latest-comments__comment-link:hover, 
+.wp-block-latest-comments .wp-block-latest-comments__comment-link:focus {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .wp-block-table figcaption a {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .wp-block-verse a {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .is-nowrap a {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .wp-block-preformatted a {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .is-vertical a {
+	color: #fcaa52;
+}
+.sidebar .widget.widget_block .wp-block-group p a {
+	color: #fcaa52;
+}
+.theme-blog .post .entry-content .wp-block-file .wp-block-file__button {
+    background-color: #fcaa52;
+}
+.theme-blog .post .wp-block-search input[type="search"]:focus {
+	box-shadow: 0 0 0 0.063rem rgb(252 170 82 / 50%) !important;
+    outline: transparent !important;
+}
+.entry-content .wp-caption-text a:hover { color: #fcaa52; }	
+.sidebar .widget .input-group > .form-control:focus {
+	box-shadow: 0 0 0 0.063rem rgb(252 170 82 / 50%) !important;
+}
+.post-password-form input[type="password"]:focus {
+	box-shadow: 0 0 0 0.063rem rgb(252 170 82 / 50%) !important;
+	outline: transparent !important;
+}
+.sidebar .widget .wp-block-group .wp-block-image .wp-element-caption a {
+    color: #fcaa52;
+}
+.wp-block-cover.has-background-dim-60.has-background-dim .wp-block-cover-text a:hover {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .wp-block-quote cite a {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .wp-block-button .wp-block-button__link:hover, 
+.sidebar .widget .wp-block-group .wp-block-button .wp-block-button__link:focus {
+	background: #fcaa52;
+	color: #fff;
+}
+.theme-blog .post .entry-content ul.wp-block-page-list li.wp-block-navigation-item a:hover {
+	color: #fcaa52;
+}
+.sidebar .widget .wp-block-group .wp-block-embed .wp-element-caption a {
+	color: #fcaa52;
+} 
+.sidebar .widget .wp-block-group .wp-block-read-more {
+	color: #fcaa52;
+} 
+.sidebar .widget .wp-block-group .wp-block-file .wp-block-file__button {
+    background-color: #fcaa52;
+}
+/*Woocommerce Styles*/
+.wp-block-woocommerce-cart .wp-block-woocommerce-proceed-to-checkout-block .wc-block-cart__submit-button {
+	background: #fcaa52;
+	border: solid 1px #fcaa52;
+}
+.sidebar .widget .wp-block-heading a {
+    color: #fcaa52;
+}
+
+/*------------------------------------------------------------
+=>> Footer Sidebar Widget Style Css According to WordPress 5.8
+------------------------------------------------------------*/
+
+.footer-sidebar .widget .wp-block-search .wp-block-search__label:after {
+    background: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-tag-cloud a:hover, 
+.footer-sidebar .widget .wp-block-group .wp-block-tag-cloud a:focus {
+    background-color: #fcaa52;
+    border: 1px solid #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .logged-in a, 
+.footer-sidebar .widget .wp-block-group .logged-out a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group td a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-media-text a {
+    color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-pullquote cite a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-code a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-table figcaption a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-verse a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-preformatted a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .is-vertical a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget.widget_block .wp-block-group p a {
+    color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .is-nowrap a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-image .wp-element-caption a {
+    color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-quote cite a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-button .wp-block-button__link:hover, 
+.footer-sidebar .widget .wp-block-group .wp-block-button .wp-block-button__link:focus {
+	background: #fcaa52;
+	color: #fff;
+}
+.footer-sidebar .widget dl a {
+	color: #fcaa52;
+}
+.footer-sidebar .wp-block-embed .wp-element-caption a {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-read-more {
+	color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-group .wp-block-file .wp-block-file__button {
+    background-color: #fcaa52;
+}
+.footer-sidebar .widget .wp-block-heading a {
+    color: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Page Scroll Up/Down Area
+--------------------------------------------------*/
+
+.page-scroll-up a, 
+.page-scroll-up a:hover,
+.page-scroll-up a:active {
+	background: #fcaa52;
+}
+
+/*--------------------------------------------------
+=>> Shop Products 
+--------------------------------------------------*/
+
+/*Product Buttons*/
+.woocommerce ul.products li.product .button.add_to_cart_button:hover, 
+.woocommerce ul.products li.product .button.product_type_grouped:hover, 
+.woocommerce ul.products li.product .button.product_type_simple:hover, 
+.woocommerce ul.products li.product .button.product_type_external:hover, 
+.woocommerce ul.products li.product .button.product_type_variable:hover {
+	color: #fcaa52;
+	border-bottom: 2px solid #fcaa52;
+}
+.woocommerce ul.products li.product a.added_to_cart {
+	color: #fcaa52;
+	border-bottom: 2px solid #fcaa52;
+}
+.woocommerce ul.products li.product a.added_to_cart:hover {
+	color: #fcaa52;
+	border-bottom: 2px solid #fcaa52;
+}
+
+/*Product Single View*/
+.woocommerce div.product form.cart .button:hover, 
+.woocommerce div.product form.cart .button:hover {
+	background: #fcaa52;
+}
+.woocommerce table.shop_table td.product-name, 
+.woocommerce table.shop_table td.product-name a {
+	color: #fcaa52;	
+}
+.product_meta .posted_in a:hover, 
+.product_meta .tagged_as a:hover {
+	color: #fcaa52;
+}
+.woocommerce #review_form #respond .form-submit input:hover {
+    background: #fcaa52;
+}
+
+/*Product Cart View*/
+.woocommerce .woocommerce-error .button, 
+.woocommerce .woocommerce-info .button, 
+.woocommerce .woocommerce-message .button, 
+.woocommerce-page .woocommerce-error .button, 
+.woocommerce-page .woocommerce-info .button, 
+.woocommerce-page .woocommerce-message .button {
+    background-color: #fcaa52;
+}
+/*Product Cart Table*/
+.woocommerce table.shop_table td.product-name a:hover, 
+.woocommerce table.shop_table td.product-subtotal .woocommerce-Price-amount {
+	color: #fcaa52;	
+}
+.woocommerce-cart table.cart td.actions .coupon button.button:hover {
+	background: #fcaa52;
+    color: #fff;	
+}
+.woocommerce-cart table.cart td.actions button.button {
+	background: #fcaa52;
+    color: #fff;
+}
+#add_payment_method .wc-proceed-to-checkout a.checkout-button, 
+.woocommerce-cart .wc-proceed-to-checkout a.checkout-button, 
+.woocommerce-checkout .wc-proceed-to-checkout a.checkout-button, 
+.woocommerce .woocommerce-form-login .woocommerce-form-login__submit, 
+.woocommerce button.button.woocommerce-Button {
+	background-color: #fcaa52;
+}
+.checkout_coupon.woocommerce-form-coupon .form-row button.button:hover {
+	background-color: #fcaa52;
+}
+.woocommerce #payment #place_order, 
+.woocommerce-page #payment #place_order {
+    background-color: #fcaa52;
+}
+/*WooCommerce Widgets*/
+.woocommerce .widget_price_filter .ui-slider .ui-slider-handle {
+    background-color: #fcaa52;
+}
+.woocommerce .widget_price_filter .price_slider_amount .button {
+    background-color: #fcaa52;
+}
+.woocommerce-mini-cart__buttons.buttons a.button, 
+.widget .woocommerce-mini-cart__buttons.buttons a.button:hover, 
+.widget .woocommerce-mini-cart__buttons.buttons a.button:focus {
+	background-color: #fcaa52;
+	color: #fff;
+}
+/*WooCommerce Pagination*/
+.woocommerce nav.woocommerce-pagination ul li a:focus, 
+.woocommerce nav.woocommerce-pagination ul li a:hover, 
+.woocommerce nav.woocommerce-pagination ul li span.current {
+	background-color: #fcaa52;
+    border: 1px solid #fcaa52;
+    color: #fff;
+}
