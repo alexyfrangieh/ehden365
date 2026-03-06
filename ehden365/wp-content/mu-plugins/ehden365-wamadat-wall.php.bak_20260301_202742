@@ -1,0 +1,2238 @@
+<?php
+/**
+ * Wamadat Wall - immersive curated wall UI.
+ */
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+function ehden365_is_wamadat_wall_page() {
+    return function_exists('is_page') && is_page('wamadat-wall');
+}
+
+add_action('template_redirect', function () {
+    if (!ehden365_is_wamadat_wall_page()) {
+        return;
+    }
+    add_filter('show_admin_bar', '__return_false');
+    if (!defined('DONOTCACHEPAGE')) {
+        define('DONOTCACHEPAGE', true);
+    }
+    nocache_headers();
+}, 0);
+
+add_filter('body_class', function ($classes) {
+    if (ehden365_is_wamadat_wall_page()) {
+        $classes[] = 'ehden365-wall-page';
+    }
+    return $classes;
+});
+
+function ehden365_wall_weather_label($code) {
+    $map = array(
+        0 => 'clear',
+        1 => 'mostly clear',
+        2 => 'partly cloudy',
+        3 => 'overcast',
+        45 => 'fog',
+        48 => 'fog',
+        51 => 'drizzle',
+        53 => 'drizzle',
+        55 => 'drizzle',
+        61 => 'rain',
+        63 => 'rain',
+        65 => 'rain',
+        71 => 'snow',
+        73 => 'snow',
+        75 => 'snow',
+        95 => 'storm',
+    );
+
+    $ival = is_numeric($code) ? (int)$code : -1;
+    return isset($map[$ival]) ? $map[$ival] : 'mixed';
+}
+
+function ehden365_wall_moon_phase($timestamp) {
+    if ($timestamp <= 0) {
+        return 'unknown';
+    }
+    $synodic = 29.53058867;
+    $epoch = strtotime('2000-01-06 18:14:00 UTC');
+    $days = ($timestamp - $epoch) / 86400.0;
+    $age = fmod($days, $synodic);
+    if ($age < 0) {
+        $age += $synodic;
+    }
+    $frac = $age / $synodic;
+    if ($frac < 0.03 || $frac >= 0.97) {
+        return 'new moon';
+    }
+    if ($frac < 0.22) {
+        return 'crescent';
+    }
+    if ($frac < 0.28) {
+        return 'first quarter';
+    }
+    if ($frac < 0.47) {
+        return 'gibbous';
+    }
+    if ($frac < 0.53) {
+        return 'full moon';
+    }
+    if ($frac < 0.72) {
+        return 'waning gibbous';
+    }
+    if ($frac < 0.78) {
+        return 'last quarter';
+    }
+    return 'waning crescent';
+}
+
+function ehden365_wall_time_bucket($hour) {
+    if ($hour >= 4.75 && $hour <= 6.25) {
+        return 'blue hour';
+    }
+    if ($hour > 6.25 && $hour < 10.5) {
+        return 'morning';
+    }
+    if ($hour >= 10.5 && $hour <= 16.5) {
+        return 'midday';
+    }
+    if ($hour > 16.5 && $hour <= 18.75) {
+        return 'golden hour';
+    }
+    if ($hour > 18.75 && $hour <= 20.25) {
+        return 'dusk';
+    }
+    return 'night';
+}
+
+function ehden365_wall_season($month) {
+    if (in_array($month, array(12, 1, 2), true)) {
+        return 'winter';
+    }
+    if (in_array($month, array(3, 4, 5), true)) {
+        return 'spring';
+    }
+    if (in_array($month, array(6, 7, 8), true)) {
+        return 'summer';
+    }
+    return 'fall';
+}
+
+function ehden365_wall_color_temp($weather, $time_bucket, $temp_c) {
+    if ($time_bucket === 'golden hour') {
+        return 'warm';
+    }
+    if ($time_bucket === 'blue hour' || $time_bucket === 'night' || $weather === 'fog' || $weather === 'snow') {
+        return 'cool';
+    }
+    if (is_numeric($temp_c) && (float)$temp_c <= 7.0) {
+        return 'cool';
+    }
+    if (is_numeric($temp_c) && (float)$temp_c >= 26.0) {
+        return 'warm';
+    }
+    return 'neutral';
+}
+
+function ehden365_wall_luminosity($time_bucket, $weather) {
+    if ($time_bucket === 'night') {
+        return 'low';
+    }
+    if ($weather === 'overcast' || $weather === 'fog') {
+        return 'medium';
+    }
+    if ($time_bucket === 'blue hour' || $time_bucket === 'dusk') {
+        return 'medium';
+    }
+    return 'high';
+}
+
+function ehden365_wall_build_payload() {
+    if (!function_exists('wc_get_products')) {
+        return array();
+    }
+
+    $products = wc_get_products(array(
+        'status' => array('publish', 'private', 'draft', 'pending'),
+        'limit' => -1,
+        'category' => array('moments-shop'),
+        'return' => 'objects',
+    ));
+
+    $items = array();
+    foreach ($products as $product) {
+        if (!$product instanceof WC_Product) {
+            continue;
+        }
+
+        $pid = (int)$product->get_id();
+        $title = trim((string)$product->get_name());
+        if (!preg_match('/^5627264N\d{6}$/', $title)) {
+            continue;
+        }
+
+        $img_id = (int)$product->get_image_id();
+        if ($img_id <= 0) {
+            continue;
+        }
+        $thumb = wp_get_attachment_image_url($img_id, 'medium_large');
+        if (!$thumb) {
+            $thumb = wp_get_attachment_image_url($img_id, 'large');
+        }
+        $full = wp_get_attachment_image_url($img_id, 'full');
+        if (!$thumb && !$full) {
+            continue;
+        }
+
+        $capture = (string)get_post_meta($pid, 'ehden365_capture_timestamp', true);
+        $record = array();
+        $record_raw = get_post_meta($pid, 'ehden365_record', true);
+        if (is_string($record_raw) && $record_raw !== '') {
+            $decoded = json_decode($record_raw, true);
+            if (is_array($decoded)) {
+                $record = $decoded;
+                if ($capture === '' && !empty($decoded['capture_timestamp'])) {
+                    $capture = (string)$decoded['capture_timestamp'];
+                }
+            }
+        }
+
+        $capture_ts = 0;
+        if ($capture !== '') {
+            $parsed = strtotime($capture);
+            if ($parsed !== false) {
+                $capture_ts = (int)$parsed;
+            }
+        }
+        if ($capture_ts <= 0) {
+            $capture_ts = (int)get_post_time('U', true, $pid);
+        }
+
+        $month = (int)gmdate('n', $capture_ts);
+        $hour = ((int)gmdate('G', $capture_ts)) + (((int)gmdate('i', $capture_ts)) / 60.0);
+
+        $weather = array();
+        if (!empty($record['context']['weather']) && is_array($record['context']['weather'])) {
+            $weather = $record['context']['weather'];
+        } elseif (!empty($record['weather']) && is_array($record['weather'])) {
+            $weather = $record['weather'];
+        }
+
+        $weather_code = isset($weather['weather_code']) ? $weather['weather_code'] : get_post_meta($pid, 'ehden365_weather_code', true);
+        $temperature_c = isset($weather['temperature_c']) ? $weather['temperature_c'] : (isset($weather['temperature']) ? $weather['temperature'] : get_post_meta($pid, 'ehden365_temp_c', true));
+        $humidity = isset($weather['humidity_percent']) ? $weather['humidity_percent'] : (isset($weather['humidity']) ? $weather['humidity'] : get_post_meta($pid, 'ehden365_humidity_percent', true));
+        $wind = isset($weather['wind_speed_kmh']) ? $weather['wind_speed_kmh'] : (isset($weather['wind_speed']) ? $weather['wind_speed'] : get_post_meta($pid, 'ehden365_wind_speed_kmh', true));
+        $precip = isset($weather['precipitation_mm']) ? $weather['precipitation_mm'] : (isset($weather['precipitation']) ? $weather['precipitation'] : get_post_meta($pid, 'ehden365_precipitation_mm', true));
+
+        $time_bucket = ehden365_wall_time_bucket($hour);
+        $weather_label = ehden365_wall_weather_label($weather_code);
+        $season = ehden365_wall_season($month);
+        $moon_phase = ehden365_wall_moon_phase($capture_ts);
+        $color_temp = ehden365_wall_color_temp($weather_label, $time_bucket, $temperature_c);
+        $luminosity = ehden365_wall_luminosity($time_bucket, $weather_label);
+
+        $keywords = array(
+            $season,
+            $time_bucket,
+            $weather_label,
+            $moon_phase,
+            $color_temp,
+            $luminosity,
+            'landscape',
+            'village',
+            'sky',
+        );
+
+        $keywords = array_values(array_unique(array_filter(array_map('strtolower', $keywords), function ($v) {
+            return is_string($v) && $v !== '' && strlen($v) <= 22;
+        })));
+
+        $analysis = !empty($record['analysis']) && is_array($record['analysis']) ? $record['analysis'] : array();
+        $hist = isset($analysis['histogram']) && is_array($analysis['histogram']) ? $analysis['histogram'] : array();
+        $qavg = isset($analysis['quantized_avg']) && is_array($analysis['quantized_avg']) ? $analysis['quantized_avg'] : array();
+
+        $variations = array();
+        if ($product->is_type('variable')) {
+            $available = $product->get_available_variations();
+            if (is_array($available)) {
+                foreach ($available as $variation) {
+                    if (empty($variation['variation_id']) || empty($variation['attributes']) || !is_array($variation['attributes'])) {
+                        continue;
+                    }
+                    $variations[] = array(
+                        'variation_id' => (int)$variation['variation_id'],
+                        'attributes' => $variation['attributes'],
+                        'display_price' => isset($variation['display_price']) ? (float)$variation['display_price'] : 0.0,
+                    );
+                }
+            }
+        }
+
+        $items[] = array(
+            'id' => $pid,
+            'code' => $title,
+            'url' => get_permalink($pid),
+            'thumb' => $thumb ? $thumb : $full,
+            'image' => $full ? $full : $thumb,
+            'capture_ts' => $capture_ts,
+            'capture' => $capture,
+            'season' => $season,
+            'time_of_day' => $time_bucket,
+            'weather' => $weather_label,
+            'weather_code' => is_numeric($weather_code) ? (int)$weather_code : (string)$weather_code,
+            'temperature_c' => is_numeric($temperature_c) ? (float)$temperature_c : null,
+            'humidity_percent' => is_numeric($humidity) ? (float)$humidity : null,
+            'wind_speed_kmh' => is_numeric($wind) ? (float)$wind : null,
+            'precipitation_mm' => is_numeric($precip) ? (float)$precip : null,
+            'moon_phase' => $moon_phase,
+            'sun_angle' => isset($record['context']['sun_angle']) ? $record['context']['sun_angle'] : null,
+            'color_histogram' => $hist,
+            'color_temp' => $color_temp,
+            'luminosity' => $luminosity,
+            'contrast' => isset($analysis['contrast']) ? $analysis['contrast'] : 'medium',
+            'quantized_avg' => $qavg,
+            'keywords' => $keywords,
+            'variations' => $variations,
+        );
+    }
+
+    return $items;
+}
+
+add_shortcode('ehden365_wamadat_wall', function () {
+    $items = ehden365_wall_build_payload();
+    $settings = function_exists('ehden365_art_engine_settings') ? ehden365_art_engine_settings() : array();
+    $base_print = isset($settings['base_a4_print']) ? (float)$settings['base_a4_print'] : 195.0;
+    $base_frame = isset($settings['base_a4_frame']) ? (float)$settings['base_a4_frame'] : 20.0;
+
+    ob_start();
+    ?>
+<section id="ehden365-wall-app" class="ehden365-wall-app" data-base-print="<?php echo esc_attr((string)$base_print); ?>" data-base-frame="<?php echo esc_attr((string)$base_frame); ?>">
+  <div id="ehden365-wall-scroll" class="ehden365-wall-scroll">
+    <div id="ehden365-wall-grid" class="ehden365-wall-grid" aria-live="polite"></div>
+  </div>
+
+  <nav class="ehden365-top-tabs" aria-label="Wamadat actions">
+    <button type="button" class="ehden365-top-tab tab-enjoy" data-open-modal="enjoy">enjoy</button>
+    <button type="button" class="ehden365-top-tab tab-decide" data-open-modal="decide">decide</button>
+    <button type="button" class="ehden365-top-tab tab-have" data-open-modal="have">have</button>
+  </nav>
+
+  <div class="ehden365-top-zoom" title="Zoom">
+    <span class="ehden365-zoom-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="5.5"></circle>
+        <line x1="14.6" y1="14.6" x2="20.8" y2="20.8"></line>
+        <line x1="10.5" y1="7.8" x2="10.5" y2="13.2"></line>
+        <line x1="7.8" y1="10.5" x2="13.2" y2="10.5"></line>
+      </svg>
+    </span>
+    <input id="ehden365-size" type="range" min="100" max="320" step="2" value="320" />
+  </div>
+
+  <button type="button" class="ehden365-side-handle left" id="ehden365-open-cherrypick" aria-expanded="false">cherrypick</button>
+  <button type="button" class="ehden365-side-handle right formulas" id="ehden365-open-formulas" aria-expanded="false">formulas</button>
+  <button type="button" class="ehden365-side-handle right contact" id="ehden365-open-contact" aria-expanded="false">contact</button>
+
+  <aside id="ehden365-panel-cherrypick" class="ehden365-side-panel left" aria-label="Cherrypick tags">
+    <div class="ehden365-panel-head">
+      <strong>Cherrypick</strong>
+      <button type="button" data-clear-tags>Clear</button>
+    </div>
+    <p class="ehden365-panel-note">Weighted metadata cloud from current active set.</p>
+    <div id="ehden365-tag-cloud" class="ehden365-tag-cloud"></div>
+  </aside>
+
+  <aside id="ehden365-panel-formulas" class="ehden365-side-panel right" aria-label="Formulas controls">
+    <div id="ehden365-pricing-table-wrap"></div>
+  </aside>
+
+  <aside id="ehden365-panel-contact" class="ehden365-side-panel right" aria-label="Contact">
+    <div class="ehden365-panel-head"><strong>Contact</strong></div>
+    <p>For private curation and custom print requests:</p>
+    <p><a href="mailto:alexy.frangieh@gmail.com">alexy.frangieh@gmail.com</a></p>
+    <p><a href="https://wa.me/96171526365" target="_blank" rel="noopener">WhatsApp</a></p>
+  </aside>
+
+  <div id="ehden365-modal-backdrop" class="ehden365-modal-backdrop" hidden></div>
+
+  <section id="ehden365-modal-enjoy" class="ehden365-modal" hidden>
+    <header><h3>Enjoy</h3><button type="button" data-close-modal>&times;</button></header>
+    <p>Images you enjoyed this session.</p>
+    <div id="ehden365-enjoy-list" class="ehden365-modal-grid"></div>
+  </section>
+
+  <section id="ehden365-modal-decide" class="ehden365-modal" hidden>
+    <header><h3>Decide</h3><button type="button" data-close-modal>&times;</button></header>
+    <div id="ehden365-decide-list" class="ehden365-modal-grid"></div>
+    <div id="ehden365-seen-list" class="ehden365-modal-grid"></div>
+  </section>
+
+  <section id="ehden365-modal-have" class="ehden365-modal" hidden>
+    <header><h3>Have</h3><button type="button" data-close-modal>&times;</button></header>
+    <p id="ehden365-have-count">0 selected</p>
+    <div class="ehden365-buy-controls">
+      <label>Size
+        <select id="ehden365-have-size">
+          <option value="a4">25x35cm</option>
+          <option value="a3">35x50cm</option>
+          <option value="a2">50x70cm</option>
+        </select>
+      </label>
+      <label>Quantity
+        <select id="ehden365-have-qty">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+      </label>
+      <label>Framed
+        <select id="ehden365-have-framed">
+          <option value="no">No</option>
+          <option value="yes">Yes</option>
+        </select>
+      </label>
+      <label id="ehden365-have-frame-wrap">Frame Color
+        <select id="ehden365-have-frame-color">
+          <option value="wood">Wood</option>
+          <option value="black">Black</option>
+          <option value="brown">Brown</option>
+        </select>
+      </label>
+    </div>
+    <button type="button" id="ehden365-have-submit" class="ehden365-buy-submit" disabled>Add Shortlist To Cart</button>
+  </section>
+
+  <section id="ehden365-modal-preview" class="ehden365-modal ehden365-modal-preview" hidden>
+    <header><h3 id="ehden365-preview-title">Moment</h3><button type="button" data-close-modal>&times;</button></header>
+    <div class="ehden365-preview-body">
+      <img id="ehden365-preview-image" src="" alt="" loading="lazy" decoding="async" />
+      <p id="ehden365-preview-meta" class="ehden365-panel-note"></p>
+      <div class="ehden365-preview-actions">
+        <button type="button" id="ehden365-preview-keep">Keep</button>
+        <button type="button" id="ehden365-preview-drop">Drop</button>
+        <button type="button" id="ehden365-preview-have">Have</button>
+        <a id="ehden365-preview-open" href="#" target="_blank" rel="noopener">Product Page</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="ehden365-thumb-viewer" class="ehden365-thumb-viewer" hidden aria-label="Image viewer">
+    <button type="button" id="ehden365-thumb-viewer-close" class="ehden365-thumb-viewer-close" aria-label="Close viewer">&times;</button>
+    <div class="ehden365-thumb-viewer-panel">
+      <div class="ehden365-thumb-viewer-media">
+        <img id="ehden365-thumb-viewer-image" src="" alt="" loading="eager" decoding="async" draggable="false" />
+        <div class="ehden365-thumb-viewer-overlay">
+          <div class="ehden365-thumb-viewer-info">
+            <div id="ehden365-thumb-viewer-title" class="ehden365-thumb-viewer-title"></div>
+            <div id="ehden365-thumb-viewer-meta" class="ehden365-thumb-viewer-meta"></div>
+          </div>
+          <div class="ehden365-thumb-viewer-side-actions">
+            <button type="button" id="ehden365-thumb-viewer-keep" class="ehden365-thumb-viewer-action keep">keep</button>
+            <button type="button" id="ehden365-thumb-viewer-drop" class="ehden365-thumb-viewer-action drop">drop</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="ehden365-toast" class="ehden365-toast" hidden></div>
+
+  <script id="ehden365-wall-json" type="application/json"><?php echo wp_json_encode($items); ?></script>
+</section>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+html, body { margin: 0 !important; padding: 0 !important; overflow-x: hidden !important; }
+html.admin-bar, body.admin-bar { margin-top: 0 !important; }
+body.ehden365-wall-page {
+  background: radial-gradient(1200px 700px at 20% -10%, #28455f 0%, #0a1925 45%, #050b12 100%) !important;
+  color: #e9eff4;
+  font-family: 'IBM Plex Sans', sans-serif;
+}
+body.ehden365-wall-page #wpadminbar,
+body.ehden365-wall-page #masthead,
+body.ehden365-wall-page .site-header,
+body.ehden365-wall-page .storefront-primary-navigation,
+body.ehden365-wall-page .primary-navigation,
+body.ehden365-wall-page .main-navigation,
+body.ehden365-wall-page .handheld-navigation,
+body.ehden365-wall-page .entry-header,
+body.ehden365-wall-page .storefront-breadcrumb,
+body.ehden365-wall-page #secondary,
+body.ehden365-wall-page #colophon,
+body.ehden365-wall-page .site-footer { display: none !important; }
+body.ehden365-wall-page,
+body.ehden365-wall-page .site,
+body.ehden365-wall-page .site-content,
+body.ehden365-wall-page .col-full,
+body.ehden365-wall-page .content-area,
+body.ehden365-wall-page .site-main,
+body.ehden365-wall-page .hentry,
+body.ehden365-wall-page .entry-content {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 100vw !important;
+  max-width: none !important;
+  min-height: 100vh !important;
+}
+
+.ehden365-wall-app {
+  --tile-width: 132;
+  --tile-height: 88;
+  --seen-icon-size: 120px;
+  position: relative;
+  min-height: 100vh;
+}
+.ehden365-wall-scroll {
+  position: relative;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 100vh;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(202, 213, 224, .4) transparent;
+}
+.ehden365-wall-grid {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  align-content: start;
+}
+.ehden365-tile {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  border: 2px solid #000;
+  border-radius: 0;
+  overflow: hidden;
+  box-shadow: none;
+  background: #000;
+  isolation: isolate;
+  box-sizing: border-box;
+}
+.ehden365-tile-link {
+  width: 100%;
+  height: 100%;
+  display: block;
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ehden365-tile.is-shortlisted::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 3px #22c55e;
+  z-index: 2;
+  pointer-events: none;
+}
+.ehden365-tile.is-seen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 3px #9f111d;
+  z-index: 2;
+  pointer-events: none;
+}
+.ehden365-seen-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, .74);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity .14s ease;
+  pointer-events: none;
+}
+.ehden365-seen-overlay svg {
+  width: var(--seen-icon-size);
+  height: var(--seen-icon-size);
+  stroke: #4a4a4a;
+  stroke-width: 2.2;
+  fill: none;
+  opacity: .95;
+}
+.ehden365-tile.is-seen .ehden365-seen-overlay {
+  opacity: 1;
+}
+.ehden365-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: none;
+}
+.ehden365-tile-check-wrap {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+.ehden365-tile-check {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ehden365-tile-check-box {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(14, 20, 28, .95);
+  border-radius: 999px;
+  background: rgba(255,255,255,.96);
+  position: relative;
+}
+.ehden365-tile-check:checked + .ehden365-tile-check-box {
+  border-color: #0f172a;
+  background: rgba(236, 253, 245, .98);
+}
+.ehden365-tile-check:checked + .ehden365-tile-check-box::after {
+  content: '';
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #16a34a;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.ehden365-top-tabs {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9800;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 0;
+  pointer-events: none;
+}
+.ehden365-top-tab {
+  pointer-events: auto;
+  margin-top: 0;
+  border: none;
+  border-radius: 0 0 14px 14px;
+  padding: 10px 18px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: none;
+  cursor: pointer;
+  color: #f7fbff;
+  box-shadow: 0 10px 30px rgba(0,0,0,.35);
+}
+.ehden365-top-tab.tab-enjoy { background: linear-gradient(140deg, #9b1d2f, #d83a4a); }
+.ehden365-top-tab.tab-decide { background: linear-gradient(140deg, #12724e, #2bad6f); }
+.ehden365-top-tab.tab-have { background: linear-gradient(140deg, #214f9a, #2f79da); }
+.ehden365-top-tab.tab-decide { position: relative; }
+.ehden365-top-tab.tab-decide.genie-hint {
+  animation: ehden365-decide-pulse .5s ease-in-out 6;
+}
+.ehden365-top-tab.tab-decide.genie-hint::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  left: 50%;
+  top: calc(100% + 4px);
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: radial-gradient(circle at 30% 30%, #eafff0 0%, #75ff9f 35%, #28c96d 100%);
+  box-shadow: 0 0 0 3px rgba(255,255,255,.28), 0 0 30px rgba(67, 255, 152, .72);
+  animation: ehden365-genie-dot .5s ease-in-out 6;
+  pointer-events: none;
+}
+@keyframes ehden365-decide-pulse {
+  0% {
+    transform: translateY(0) scale(1, 1);
+    box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    filter: brightness(1);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.22, 1.22);
+    box-shadow: 0 18px 36px rgba(0,0,0,.46), 0 0 36px rgba(74, 240, 140, .74), 0 0 0 3px rgba(117,255,159,.52);
+    filter: brightness(1.22);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+    box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    filter: brightness(1);
+  }
+}
+@keyframes ehden365-genie-dot {
+  0% { opacity: .25; transform: translate(-50%, -8px) scale(.55); }
+  50% { opacity: 1; transform: translate(-50%, 0) scale(1.4); }
+  100% { opacity: .25; transform: translate(-50%, 9px) scale(.65); }
+}
+.ehden365-top-zoom {
+  position: fixed;
+  top: 8px;
+  left: 10px;
+  z-index: 9801;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(9, 21, 30, .96), rgba(11, 33, 46, .94));
+  border: 2px solid rgba(158, 222, 255, .36);
+  box-shadow: 0 12px 26px rgba(0,0,0,.38), 0 0 22px rgba(91, 191, 255, .28);
+}
+.ehden365-top-zoom input[type='range'] {
+  width: 184px;
+  accent-color: #9ee5ff;
+}
+
+.ehden365-side-handle {
+  position: fixed;
+  z-index: 9800;
+  border: none;
+  color: #eaf2f8;
+  cursor: pointer;
+  font-family: 'Space Grotesk', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  font-size: 12px;
+  padding: 11px 12px;
+  background: rgba(6, 14, 22, .94);
+}
+.ehden365-side-handle.left {
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  border-radius: 0 12px 12px 0;
+  background: linear-gradient(180deg, #6f2bda 0%, #4a1997 100%);
+}
+.ehden365-side-handle.right {
+  right: 0;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  border-radius: 12px 0 0 12px;
+}
+.ehden365-side-handle.formulas { top: 24%; }
+.ehden365-side-handle.contact { top: 58%; }
+
+.ehden365-side-panel {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: min(340px, 78vw);
+  z-index: 67;
+  padding: 22px 18px;
+  background: linear-gradient(180deg, rgba(7,17,28,.96) 0%, rgba(7,16,26,.88) 100%);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 18px 46px rgba(0,0,0,.45);
+  overflow-y: auto;
+  transition: transform .24s ease;
+}
+.ehden365-side-panel.left { left: 0; transform: translateX(-100%); border-right: 1px solid rgba(255,255,255,.16); }
+.ehden365-side-panel.right { right: 0; transform: translateX(100%); border-left: 1px solid rgba(255,255,255,.16); }
+.ehden365-side-panel.open.left,
+.ehden365-side-panel.open.right { transform: translateX(0); }
+.ehden365-panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.ehden365-panel-head strong { font-family: 'Space Grotesk', sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.ehden365-panel-head button { border: 1px solid rgba(255,255,255,.35); background: transparent; color: #f0f4f7; border-radius: 7px; padding: 4px 8px; cursor: pointer; }
+.ehden365-panel-note { margin: 0 0 8px; font-size: 12px; color: #bbcad7; }
+
+.ehden365-tag-cloud { display: flex; flex-wrap: wrap; gap: 8px; }
+.ehden365-tag {
+  border: 1px solid rgba(255,255,255,.25);
+  background: rgba(12,24,37,.72);
+  color: #edf4fa;
+  border-radius: 999px;
+  padding: 5px 10px;
+  cursor: pointer;
+  line-height: 1;
+}
+.ehden365-tag.active { background: #f4c147; color: #27180a; border-color: #f4c147; }
+
+.ehden365-control { display: grid; gap: 6px; margin-bottom: 11px; font-size: 12px; }
+.ehden365-control select,
+.ehden365-control input[type='range'] {
+  width: 100%;
+  border: 1px solid rgba(255,255,255,.25);
+  border-radius: 8px;
+  background: rgba(6, 14, 22, .7);
+  color: #eef4f9;
+  padding: 7px 8px;
+}
+#ehden365-panel-formulas {
+  background: #fff;
+  color: #000;
+  border-left: 1px solid #000;
+  box-shadow: 0 18px 46px rgba(0,0,0,.28);
+}
+#ehden365-panel-formulas .ehden365-panel-note { color: #000; }
+.ehden365-zoom-icon {
+  width: 32px;
+  height: 32px;
+  color: #04111a;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: radial-gradient(circle at 30% 30%, #d5f4ff 0%, #8edfff 58%, #56b9ec 100%);
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.45), 0 6px 14px rgba(0,0,0,.28);
+}
+.ehden365-zoom-icon svg {
+  width: 72%;
+  height: 72%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ehden365-pricing-table-wrap {
+  display: grid;
+  gap: 10px;
+  color: #000;
+}
+.ehden365-pricing-table-wrap h4 {
+  margin: 0 0 5px;
+  font-size: 11px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #000;
+}
+.ehden365-pricing-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  background: #fff;
+}
+.ehden365-pricing-table-wrap th,
+.ehden365-pricing-table-wrap td {
+  border: 1px solid #000;
+  padding: 4px 5px;
+  text-align: center;
+  color: #000;
+}
+.ehden365-pricing-table-wrap th {
+  background: #f4f4f4;
+}
+
+.ehden365-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(2,7,13,.62);
+  backdrop-filter: blur(3px);
+}
+/* Override legacy moments styles that set .ehden365-modal display:none */
+#ehden365-wall-app .ehden365-modal-backdrop,
+#ehden365-wall-app .ehden365-modal {
+  display: block;
+}
+#ehden365-wall-app .ehden365-modal-backdrop[hidden],
+#ehden365-wall-app .ehden365-modal[hidden] {
+  display: none !important;
+}
+.ehden365-modal {
+  position: fixed;
+  z-index: 76;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(900px, calc(100vw - 28px));
+  max-height: calc(100vh - 34px);
+  overflow: auto;
+  background: linear-gradient(160deg, #102130 0%, #0b1824 100%);
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: 0 24px 80px rgba(0,0,0,.55);
+}
+#ehden365-modal-decide {
+  background: rgba(8,16,25,.58);
+  backdrop-filter: blur(4px);
+  border: 4px solid #22c55e;
+  border-radius: 18px;
+  box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.16) inset;
+}
+.ehden365-modal header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.ehden365-modal h3 { margin: 0; font-family: 'Space Grotesk', sans-serif; letter-spacing: .06em; text-transform: uppercase; font-size: 14px; }
+.ehden365-modal header button { border: none; background: transparent; color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+.ehden365-modal-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ehden365-modal-card {
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(8,16,25,.75);
+  width: auto;
+  max-width: 320px;
+}
+.ehden365-modal-thumb {
+  margin: 0;
+  display: block;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+.ehden365-modal-card img {
+  width: auto;
+  max-width: 320px;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+.ehden365-modal-thumb-label {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  z-index: 2;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: .03em;
+  color: #f4f9ff;
+  background: rgba(2, 8, 14, .62);
+  border: 1px solid rgba(255,255,255,.26);
+  border-radius: 7px;
+  padding: 4px 6px;
+}
+#ehden365-modal-decide .ehden365-modal-card img {
+  max-width: none;
+}
+.ehden365-modal-card .meta { padding: 6px 8px; display: grid; gap: 6px; font-size: 11px; }
+.ehden365-modal-card .meta button {
+  border: 1px solid rgba(255,255,255,.25);
+  background: transparent;
+  color: #f0f4f8;
+  border-radius: 7px;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+.ehden365-modal-row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.ehden365-pill {
+  display: inline-block;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+.ehden365-pill.shortlist { background: rgba(34,197,94,.2); border: 1px solid rgba(34,197,94,.55); color: #bdf9d0; }
+.ehden365-pill.seen { background: rgba(245,158,11,.2); border: 1px solid rgba(245,158,11,.55); color: #fde5b3; }
+.ehden365-modal-card.is-shortlisted { border-color: rgba(34,197,94,.6); box-shadow: 0 0 0 1px rgba(34,197,94,.45) inset; }
+.ehden365-modal-card.is-seen { border-color: rgba(245,158,11,.4); }
+.ehden365-modal-preview {
+  width: min(760px, calc(100vw - 28px));
+}
+.ehden365-preview-body {
+  display: grid;
+  gap: 10px;
+}
+.ehden365-preview-body img {
+  width: 100%;
+  aspect-ratio: 3/2;
+  object-fit: cover;
+  display: block;
+  border: 1px solid rgba(255,255,255,.18);
+}
+.ehden365-preview-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ehden365-preview-actions button,
+.ehden365-preview-actions a {
+  border: 1px solid rgba(255,255,255,.25);
+  background: rgba(6,14,22,.6);
+  color: #eff5f9;
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-decoration: none;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ehden365-preview-actions #ehden365-preview-drop {
+  border-color: rgba(245,158,11,.55);
+  color: #fde5b3;
+}
+.ehden365-preview-actions #ehden365-preview-have {
+  border-color: rgba(96,165,250,.6);
+  color: #cfe6ff;
+}
+.ehden365-thumb-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 12050;
+  background: rgba(2,7,13,.62);
+  backdrop-filter: blur(3px);
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+.ehden365-thumb-viewer[hidden] { display: none !important; }
+.ehden365-thumb-viewer-panel {
+  transform: scale(1.03);
+  border: 4px solid #22c55e;
+  border-radius: 18px;
+  background: rgba(8,16,25,.58);
+  box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.16) inset;
+  padding: 8px 8px 10px;
+  max-width: 98vw;
+  max-height: 94vh;
+  display: grid;
+  justify-items: center;
+}
+.ehden365-thumb-viewer-media {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.ehden365-thumb-viewer img {
+  max-width: min(98vw, 1920px);
+  max-height: 88vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  box-shadow: none;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.18);
+  background: #000;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ehden365-thumb-viewer-overlay {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: nowrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(4, 11, 18, .66);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(255,255,255,.2);
+  pointer-events: auto;
+}
+.ehden365-thumb-viewer-close {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 12051;
+  border: 1px solid rgba(255,255,255,.4);
+  border-radius: 10px;
+  width: 42px;
+  height: 42px;
+  background: rgba(0,0,0,.55);
+  color: #fff;
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ehden365-thumb-viewer-info {
+  pointer-events: none;
+  display: grid;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+.ehden365-thumb-viewer-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  color: #f9fcff;
+  line-height: 1;
+  font-size: clamp(16px, 2.2vw, 24px);
+}
+.ehden365-thumb-viewer-meta {
+  color: rgba(233,242,250,.92);
+  font-size: clamp(11px, 1.2vw, 13px);
+  line-height: 1.2;
+}
+.ehden365-thumb-viewer-side-actions {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.ehden365-thumb-viewer-action {
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.35);
+  min-width: 78px;
+  padding: 7px 12px;
+  color: #fff;
+  font-weight: 700;
+  text-transform: lowercase;
+  letter-spacing: .02em;
+  cursor: pointer;
+}
+.ehden365-thumb-viewer-action.keep {
+  background: linear-gradient(130deg, #22c55e 0%, #16a34a 100%);
+  border-color: rgba(20,116,56,.85);
+}
+.ehden365-thumb-viewer-action.drop {
+  background: linear-gradient(130deg, #ef4444 0%, #dc2626 100%);
+  border-color: rgba(127,29,29,.85);
+}
+.ehden365-toast {
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform: translateY(-50%) scale(.94);
+  z-index: 9900;
+  background: linear-gradient(135deg, #ff2f8b 0%, #ff7a18 100%);
+  color: #fff;
+  border: 2px solid rgba(255,255,255,.66);
+  border-radius: 999px 999px 999px 4px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  box-shadow: 0 10px 28px rgba(255, 54, 130, .46), 0 6px 18px rgba(0,0,0,.34);
+  opacity: 0;
+  transition: opacity .18s ease, transform .18s ease;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.ehden365-toast.show {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+
+.ehden365-buy-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 8px 0 14px; }
+.ehden365-buy-controls label { display: grid; gap: 6px; font-size: 12px; }
+.ehden365-buy-controls select { border: 1px solid rgba(255,255,255,.25); border-radius: 8px; background: rgba(6,14,22,.65); color: #eff5f9; padding: 7px 8px; }
+.ehden365-buy-submit {
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(130deg, #2a75da, #5fa7ff);
+  color: #051423;
+  font-weight: 700;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+.ehden365-buy-submit:disabled { opacity: .45; cursor: not-allowed; }
+
+@media (max-width: 860px) {
+  .ehden365-buy-controls { grid-template-columns: 1fr; }
+  .ehden365-side-panel { width: min(300px, 88vw); }
+  .ehden365-top-tab { padding: 9px 13px; font-size: 12px; }
+  .ehden365-top-zoom { top: 48px; left: 8px; }
+  .ehden365-top-zoom input[type='range'] { width: 122px; }
+  .ehden365-thumb-viewer-overlay {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ehden365-thumb-viewer-info {
+    width: 100%;
+  }
+  .ehden365-thumb-viewer-side-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+</style>
+
+<script>
+(() => {
+  const app = document.getElementById('ehden365-wall-app');
+  if (!app) return;
+
+  const jsonNode = document.getElementById('ehden365-wall-json');
+  let all = [];
+  try {
+    all = JSON.parse(jsonNode ? (jsonNode.textContent || '[]') : '[]');
+  } catch (_) {
+    all = [];
+  }
+  const byId = new Map(all.map((img) => [String(img.id), img]));
+
+  const lsKeys = {
+    shortlist: 'ehden365_wall_shortlist',
+    enjoy: 'ehden365_wall_enjoy',
+    seen: 'ehden365_wall_seen',
+  };
+
+  const state = {
+    sort: 'random',
+    season: 'all',
+    colorTemp: 'all',
+    tags: new Set(),
+    tileWidth: 320,
+    shortlist: new Set(),
+    enjoy: new Set(),
+    seen: new Set(),
+    randomSeed: Math.floor(Math.random() * 100000),
+    currentPreviewId: '',
+    currentThumbViewerId: '',
+    rendered: [],
+  };
+
+  const wallScroll = document.getElementById('ehden365-wall-scroll');
+  const grid = document.getElementById('ehden365-wall-grid');
+  const tagCloud = document.getElementById('ehden365-tag-cloud');
+  const sortSel = document.getElementById('ehden365-sort');
+  const seasonSel = document.getElementById('ehden365-season');
+  const colorSel = document.getElementById('ehden365-color-temp');
+  const sizeSlider = document.getElementById('ehden365-size');
+
+  const panelCherry = document.getElementById('ehden365-panel-cherrypick');
+  const panelFormulas = document.getElementById('ehden365-panel-formulas');
+  const panelContact = document.getElementById('ehden365-panel-contact');
+
+  const openCherry = document.getElementById('ehden365-open-cherrypick');
+  const openFormulas = document.getElementById('ehden365-open-formulas');
+  const openContact = document.getElementById('ehden365-open-contact');
+
+  const backdrop = document.getElementById('ehden365-modal-backdrop');
+  const modals = {
+    enjoy: document.getElementById('ehden365-modal-enjoy'),
+    decide: document.getElementById('ehden365-modal-decide'),
+    have: document.getElementById('ehden365-modal-have'),
+    preview: document.getElementById('ehden365-modal-preview'),
+  };
+
+  const enjoyList = document.getElementById('ehden365-enjoy-list');
+  const decideList = document.getElementById('ehden365-decide-list');
+  const seenList = document.getElementById('ehden365-seen-list');
+  const haveCount = document.getElementById('ehden365-have-count');
+  const haveSize = document.getElementById('ehden365-have-size');
+  const haveQty = document.getElementById('ehden365-have-qty');
+  const haveFramed = document.getElementById('ehden365-have-framed');
+  const haveFrameWrap = document.getElementById('ehden365-have-frame-wrap');
+  const haveFrameColor = document.getElementById('ehden365-have-frame-color');
+  const haveSubmit = document.getElementById('ehden365-have-submit');
+  const previewTitle = document.getElementById('ehden365-preview-title');
+  const previewImage = document.getElementById('ehden365-preview-image');
+  const previewMeta = document.getElementById('ehden365-preview-meta');
+  const previewKeep = document.getElementById('ehden365-preview-keep');
+  const previewDrop = document.getElementById('ehden365-preview-drop');
+  const previewHave = document.getElementById('ehden365-preview-have');
+  const previewOpen = document.getElementById('ehden365-preview-open');
+  const thumbViewer = document.getElementById('ehden365-thumb-viewer');
+  const thumbViewerImage = document.getElementById('ehden365-thumb-viewer-image');
+  const thumbViewerTitle = document.getElementById('ehden365-thumb-viewer-title');
+  const thumbViewerMeta = document.getElementById('ehden365-thumb-viewer-meta');
+  const thumbViewerKeep = document.getElementById('ehden365-thumb-viewer-keep');
+  const thumbViewerDrop = document.getElementById('ehden365-thumb-viewer-drop');
+  const thumbViewerClose = document.getElementById('ehden365-thumb-viewer-close');
+  const pricingWrap = document.getElementById('ehden365-pricing-table-wrap');
+  const toast = document.getElementById('ehden365-toast');
+  const decideTabBtn = document.querySelector('.ehden365-top-tab.tab-decide');
+
+  let observer = null;
+  let panelCloseTimer = null;
+  let toastTimer = null;
+  let decideHintTimer = null;
+  let thumbViewerBlobUrl = '';
+  let thumbViewerLoadToken = 0;
+
+  function loadSet(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function saveSet(key, setObj) {
+    localStorage.setItem(key, JSON.stringify(Array.from(setObj)));
+  }
+
+  state.shortlist = loadSet(lsKeys.shortlist);
+  state.enjoy = loadSet(lsKeys.enjoy);
+  state.seen = loadSet(lsKeys.seen);
+
+  function escHtml(v) {
+    return String(v === undefined || v === null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function titleAfterN(img, fallbackId) {
+    const candidates = [
+      img && img.code,
+      img && img.image,
+      img && img.thumb,
+      img && img.url,
+      fallbackId,
+    ].filter(Boolean).map(String);
+    for (const value of candidates) {
+      const m = value.match(/N(\d{3,})/i);
+      if (m && m[1]) return m[1];
+      const base = value.split('/').pop().split('?')[0];
+      const b = base.match(/N(\d{3,})/i);
+      if (b && b[1]) return b[1];
+    }
+    return String((img && img.code) || fallbackId || '');
+  }
+
+  function minimalMetaText(img) {
+    if (!img) return '';
+    const monthFromCapture = (() => {
+      const ts = Number(img.capture_ts || 0);
+      if (Number.isFinite(ts) && ts > 0) {
+        const d = new Date(ts * 1000);
+        if (!Number.isNaN(d.getTime())) return d.toLocaleDateString('en-US', { month: 'long' });
+      }
+      let raw = String(img.capture || '').trim();
+      if (raw) {
+        raw = raw.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3');
+        if (/([+-]\d{2})$/.test(raw)) raw += ':00';
+        const d = new Date(raw);
+        if (!Number.isNaN(d.getTime())) return d.toLocaleDateString('en-US', { month: 'long' });
+      }
+      return '';
+    })();
+    const normalizeTime = (v) => {
+      const s = String(v || '').trim().toLowerCase();
+      if (!s || s === 'unknown') return '';
+      if (s === 'morning' || s === 'midday' || s === 'golden hour') return 'daytime';
+      return s;
+    };
+    const normalizeWeather = (v) => {
+      const s = String(v || '').trim().toLowerCase();
+      if (!s || s === 'unknown') return '';
+      if (s.includes('cloud') || s === 'overcast') return 'cloudy';
+      if (s.includes('snow')) return 'snowy';
+      if (s.includes('fog')) return 'foggy';
+      if (s.includes('rain') || s.includes('drizzle') || s.includes('shower')) return 'rainy';
+      if (s.includes('thunder') || s.includes('storm')) return 'stormy';
+      if (s.includes('clear')) return 'clear';
+      return s;
+    };
+    const clean = (v) => {
+      const s = String(v || '').trim();
+      if (!s || s.toLowerCase() === 'unknown' || s.toLowerCase() === 'all') return '';
+      return s;
+    };
+    const parts = [
+      clean(monthFromCapture),
+      clean(normalizeTime(img.time_of_day)),
+      clean(normalizeWeather(img.weather)),
+    ].filter(Boolean);
+    return parts.slice(0, 3).join(' • ');
+  }
+
+  function revokeThumbViewerBlobUrl() {
+    if (!thumbViewerBlobUrl) return;
+    try {
+      URL.revokeObjectURL(thumbViewerBlobUrl);
+    } catch (_) {
+      // ignore revoke errors
+    }
+    thumbViewerBlobUrl = '';
+  }
+
+  async function setThumbViewerProtectedSource(primaryUrl, fallbackUrl, token) {
+    const urls = Array.from(new Set([
+      String(primaryUrl || ''),
+      String(fallbackUrl || ''),
+    ].filter(Boolean)));
+
+    revokeThumbViewerBlobUrl();
+
+    for (const url of urls) {
+      try {
+        const resp = await fetch(url, {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'force-cache',
+        });
+        if (!resp.ok) continue;
+
+        const blob = await resp.blob();
+        if (!blob || !String(blob.type || '').toLowerCase().startsWith('image/')) continue;
+        if (token !== thumbViewerLoadToken || !thumbViewerImage) return;
+
+        const objectUrl = URL.createObjectURL(blob);
+        thumbViewerBlobUrl = objectUrl;
+        thumbViewerImage.src = objectUrl;
+        return;
+      } catch (_) {
+        // try next URL
+      }
+    }
+
+    if (token !== thumbViewerLoadToken || !thumbViewerImage) return;
+    thumbViewerImage.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+  }
+
+  function parseUrl() {
+    const q = new URLSearchParams(window.location.search);
+    const tags = q.get('tags');
+
+    if (tags) {
+      tags.split(',').map(v => v.trim().toLowerCase()).filter(Boolean).forEach(v => state.tags.add(v));
+    }
+  }
+
+  function syncUrl() {
+    const q = new URLSearchParams();
+    if (state.sort !== 'random') q.set('sort', state.sort);
+    if (state.season !== 'all') q.set('season', state.season);
+    if (state.colorTemp !== 'all') q.set('color_temp', state.colorTemp);
+    if (state.tags.size) q.set('tags', Array.from(state.tags).join(','));
+    const qs = q.toString();
+    const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    history.replaceState({}, '', next);
+  }
+
+  function formulaPrice(size, qty, framed) {
+    const printMul = { a4: 1.0, a3: 1.25, a2: 1.5 };
+    const frameMul = { a4: 1.0, a3: 1.5, a2: 2.0 };
+    const qtyMul = { 1: 1.0, 2: 1.6, 3: 2.1, 4: 2.23 };
+    if (!printMul[size] || !frameMul[size] || !qtyMul[qty]) return null;
+
+    const basePrint = parseFloat(app.getAttribute('data-base-print') || '195') || 195;
+    const baseFrame = parseFloat(app.getAttribute('data-base-frame') || '20') || 20;
+
+    const printPart = basePrint * printMul[size] * qtyMul[qty];
+    let framePart = 0;
+    if (framed) {
+      const qtyFrame = qty === 4 ? 3.6 : qty;
+      framePart = baseFrame * frameMul[size] * qtyFrame;
+    }
+    let out = Math.round(Math.max(0, printPart + framePart));
+    if (size === 'a2' && qty === 4 && framed) out = 825;
+    return out;
+  }
+
+  function renderPricingTables() {
+    if (!pricingWrap) return;
+    const sizes = [
+      { key: 'a4', label: '25x35' },
+      { key: 'a3', label: '35x50' },
+      { key: 'a2', label: '50x70' },
+    ];
+    const qtys = [1, 2, 3, 4];
+
+    function table(framed) {
+      return `
+        <div>
+          <h4>${framed ? 'Framed' : 'Print Only'}</h4>
+          <table>
+            <thead>
+              <tr><th>Size \\ Qty</th>${qtys.map((q) => `<th>${q}</th>`).join('')}</tr>
+            </thead>
+            <tbody>
+              ${sizes.map((s) => `
+                <tr>
+                  <th>${s.label}</th>
+                  ${qtys.map((q) => `<td>$${formulaPrice(s.key, q, framed)}</td>`).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    pricingWrap.className = 'ehden365-pricing-table-wrap';
+    pricingWrap.innerHTML = `
+      ${table(false)}
+      ${table(true)}
+    `;
+  }
+
+  parseUrl();
+  renderPricingTables();
+
+  if (sortSel) sortSel.value = state.sort;
+  if (seasonSel) seasonSel.value = state.season;
+  if (colorSel) colorSel.value = state.colorTemp;
+  if (sizeSlider) sizeSlider.value = String(state.tileWidth);
+
+  function hashColorVal(img) {
+    const q4 = img.quantized_avg && img.quantized_avg['4bit'] ? String(img.quantized_avg['4bit']) : 'ff';
+    const n = /^[0-9a-f]+$/i.test(q4) ? parseInt(q4, 16) : 255;
+    return Number.isFinite(n) ? n : 255;
+  }
+
+  function imageMatches(img) {
+    if (state.season !== 'all' && img.season !== state.season) return false;
+    if (state.colorTemp !== 'all' && img.color_temp !== state.colorTemp) return false;
+    if (state.tags.size) {
+      const kws = Array.isArray(img.keywords) ? img.keywords.map(v => String(v).toLowerCase()) : [];
+      for (const t of state.tags) {
+        if (!kws.includes(t)) return false;
+      }
+    }
+    return true;
+  }
+
+  function shuffleStable(arr, seed) {
+    const out = arr.slice();
+    let s = seed || 1;
+    function rnd() {
+      s = (s * 9301 + 49297) % 233280;
+      return s / 233280;
+    }
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  function applySort(arr) {
+    if (state.sort === 'random') return shuffleStable(arr, state.randomSeed);
+    if (state.sort === 'time') return arr.slice().sort((a, b) => {
+      const ah = new Date(a.capture || 0).getHours() * 60 + new Date(a.capture || 0).getMinutes();
+      const bh = new Date(b.capture || 0).getHours() * 60 + new Date(b.capture || 0).getMinutes();
+      return ah - bh || String(a.code).localeCompare(String(b.code));
+    });
+    if (state.sort === 'colors') return arr.slice().sort((a, b) => hashColorVal(a) - hashColorVal(b));
+    return arr.slice().sort((a, b) => (a.capture_ts || 0) - (b.capture_ts || 0));
+  }
+
+  function applyLayout() {
+    const targetTile = state.tileWidth;
+    const vw = wallScroll.clientWidth || window.innerWidth;
+    const columns = Math.max(1, Math.round(vw / targetTile));
+    const tileRender = vw / columns;
+
+    app.style.setProperty('--tile-width', String(tileRender));
+    app.style.setProperty('--tile-height', String(tileRender * (2 / 3)));
+    app.style.setProperty('--seen-icon-size', `${Math.max(36, Math.round(tileRender * 0.375))}px`);
+
+    grid.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+    grid.style.paddingLeft = '0px';
+    grid.style.paddingRight = '0px';
+    grid.style.gap = '0px';
+  }
+
+  function tileTemplate(img) {
+    const id = String(img.id);
+    const checked = state.shortlist.has(id) ? 'checked' : '';
+    const alt = escHtml(String(img.code || id));
+    const classes = ['ehden365-tile'];
+    if (state.shortlist.has(id)) classes.push('is-shortlisted');
+    if (state.seen.has(id)) classes.push('is-seen');
+    return `
+      <article class="${classes.join(' ')}" data-id="${id}">
+        <label class="ehden365-tile-check-wrap" title="Select image">
+          <input type="checkbox" class="ehden365-tile-check" data-check-shortlist="${id}" ${checked} />
+          <span class="ehden365-tile-check-box"></span>
+        </label>
+        <button type="button" class="ehden365-tile-link" data-open-preview="${id}" title="${alt}">
+          <img data-src="${img.thumb}" alt="${alt}" loading="lazy" decoding="async" />
+        </button>
+        <span class="ehden365-seen-overlay" aria-hidden="true">
+          <svg viewBox="0 0 80 80" focusable="false" aria-hidden="true">
+            <path d="M9 40c7-9 17-14 31-14s24 5 31 14"></path>
+            <path d="M9 40c7 9 17 14 31 14s24-5 31-14"></path>
+            <circle cx="40" cy="40" r="8"></circle>
+            <path d="M19 24l4 6"></path>
+            <path d="M28 20l3 7"></path>
+            <path d="M40 18v8"></path>
+            <path d="M52 20l-3 7"></path>
+            <path d="M61 24l-4 6"></path>
+          </svg>
+        </span>
+      </article>
+    `;
+  }
+
+  function ensureObserver() {
+    if (observer) observer.disconnect();
+    observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        const img = entry.target;
+        const src = img.getAttribute('data-src');
+        if (src && !img.src) {
+          img.src = src;
+        }
+        observer.unobserve(img);
+      });
+    }, { rootMargin: '360px 0px' });
+  }
+
+  function renderCloud(input) {
+    const counts = new Map();
+    input.forEach(img => {
+      const kws = Array.isArray(img.keywords) ? img.keywords : [];
+      kws.forEach(k => {
+        const key = String(k).toLowerCase();
+        if (!key || key.length < 3 || key.length > 22) return;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      });
+    });
+    const ordered = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 80);
+    if (!ordered.length) {
+      tagCloud.innerHTML = '<span class="ehden365-panel-note">No tags in current filter state.</span>';
+      return;
+    }
+    const max = ordered[0][1];
+    const min = ordered[ordered.length - 1][1];
+    tagCloud.innerHTML = ordered.map(([tag, n]) => {
+      const weight = max === min ? 0.5 : (n - min) / (max - min);
+      const size = Math.round(11 + weight * 12);
+      const cls = state.tags.has(tag) ? 'ehden365-tag active' : 'ehden365-tag';
+      return `<button type="button" class="${cls}" data-tag="${tag}" style="font-size:${size}px">${tag}</button>`;
+    }).join('');
+  }
+
+  function renderModalList(container, ids, emptyText, mode) {
+    if (!container) return;
+    const source = Array.from(new Set(ids.map((id) => String(id))));
+    if (!source.length) {
+      container.innerHTML = `<p class="ehden365-panel-note">${emptyText}</p>`;
+      return;
+    }
+    container.innerHTML = source.map((id) => {
+      const img = byId.get(id) || null;
+      const thumb = img ? escHtml(img.thumb || '') : '';
+      const code = img ? escHtml(img.code || id) : escHtml(id);
+      const shortName = img ? escHtml(titleAfterN(img, id)) : escHtml(id);
+      return `
+      <article class="ehden365-modal-card ${mode === 'seen' ? 'is-seen' : ''} ${mode === 'shortlist' ? 'is-shortlisted' : ''}">
+        ${img ? `
+        <div class="ehden365-modal-thumb" data-preview-id="${id}" title="Preview ${code}">
+          <img src="${thumb}" alt="${code}" loading="lazy" decoding="async" />
+          <span class="ehden365-modal-thumb-label">${shortName}</span>
+        </div>` : ''}
+      </article>`;
+    }).join('');
+  }
+
+  function syncHaveState() {
+    const n = state.shortlist.size;
+    if (haveCount) haveCount.textContent = `${n} selected`;
+    if (haveSubmit) haveSubmit.disabled = n < 1;
+    if (haveFrameWrap && haveFramed) {
+      const on = haveFramed.value === 'yes';
+      haveFrameWrap.style.display = on ? 'grid' : 'none';
+    }
+  }
+
+  function saveAllSets() {
+    saveSet(lsKeys.shortlist, state.shortlist);
+    saveSet(lsKeys.enjoy, state.enjoy);
+    saveSet(lsKeys.seen, state.seen);
+  }
+
+  function refreshTileState(id) {
+    const tile = grid.querySelector(`.ehden365-tile[data-id="${String(id)}"]`);
+    if (!tile) return;
+    const isShortlisted = state.shortlist.has(String(id));
+    const isSeen = state.seen.has(String(id));
+    tile.classList.toggle('is-shortlisted', isShortlisted);
+    tile.classList.toggle('is-seen', isSeen);
+    const check = tile.querySelector('[data-check-shortlist]');
+    if (check) check.checked = isShortlisted;
+  }
+
+  function refreshPreviewControls() {
+    const id = String(state.currentPreviewId || '');
+    const hasCurrent = id !== '';
+    const isShortlisted = hasCurrent && state.shortlist.has(id);
+    if (previewKeep) {
+      previewKeep.textContent = isShortlisted ? 'Kept' : 'Keep';
+      previewKeep.disabled = isShortlisted;
+    }
+    if (previewDrop) previewDrop.disabled = !hasCurrent;
+    if (previewHave) previewHave.disabled = !hasCurrent;
+  }
+
+  function showToast(message, anchorEl) {
+    if (!toast) return;
+    const viewportW = window.innerWidth || document.documentElement.clientWidth || 1200;
+    const viewportH = window.innerHeight || document.documentElement.clientHeight || 800;
+    const anchor = anchorEl && anchorEl.getBoundingClientRect ? anchorEl.getBoundingClientRect() : null;
+    let left = 22;
+    let top = 64;
+    if (anchor) {
+      left = Math.round(anchor.right + 10);
+      top = Math.round(anchor.top + (anchor.height / 2));
+      if (left > viewportW - 230) {
+        left = Math.max(10, Math.round(anchor.left - 220));
+      }
+      top = Math.max(16, Math.min(viewportH - 16, top));
+    }
+    toast.style.left = `${left}px`;
+    toast.style.top = `${top}px`;
+    toast.textContent = String(message || '');
+    toast.hidden = false;
+    toast.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.classList.remove('show');
+      setTimeout(() => { toast.hidden = true; }, 200);
+    }, 1850);
+  }
+
+  function hintDecideTab() {
+    if (!decideTabBtn) return;
+    decideTabBtn.classList.remove('genie-hint');
+    // Force reflow so rapid repeated picks retrigger animation.
+    void decideTabBtn.offsetWidth;
+    decideTabBtn.classList.add('genie-hint');
+    if (decideHintTimer) clearTimeout(decideHintTimer);
+    decideHintTimer = setTimeout(() => {
+      decideTabBtn.classList.remove('genie-hint');
+    }, 3050);
+  }
+
+  function applyShortlistFromCheckbox(check, withToast) {
+    if (!check) return;
+    const id = String(check.getAttribute('data-check-shortlist') || '');
+    if (!id) return;
+    const checked = !!check.checked;
+    updateSelection(id, checked, !checked);
+    if (withToast && check.checked) {
+      const anchor = check.closest('.ehden365-tile-check-wrap') || check;
+      showToast('it is in Decide now, keep choosing', anchor);
+      hintDecideTab();
+    }
+  }
+
+  function collectDecideIds() {
+    const ids = new Set();
+    const addId = (v) => {
+      const id = String(v || '');
+      if (!id) return;
+      ids.add(id);
+    };
+
+    state.shortlist.forEach(addId);
+    state.enjoy.forEach(addId);
+
+    document.querySelectorAll('.ehden365-tile-check:checked').forEach((checkEl) => {
+      addId(checkEl.getAttribute('data-check-shortlist'));
+    });
+    document.querySelectorAll('.ehden365-tile.is-shortlisted').forEach((tileEl) => {
+      addId(tileEl.getAttribute('data-id'));
+    });
+
+    try {
+      const rawShortlist = JSON.parse(localStorage.getItem(lsKeys.shortlist) || '[]');
+      if (Array.isArray(rawShortlist)) rawShortlist.forEach(addId);
+    } catch (_) {}
+    try {
+      const rawEnjoy = JSON.parse(localStorage.getItem(lsKeys.enjoy) || '[]');
+      if (Array.isArray(rawEnjoy)) rawEnjoy.forEach(addId);
+    } catch (_) {}
+
+    return ids;
+  }
+
+  function updateModalLists() {
+    renderModalList(enjoyList, Array.from(state.enjoy), 'No enjoyed images yet.', 'enjoy');
+    renderModalList(decideList, Array.from(collectDecideIds()), 'No shortlist yet.', 'shortlist');
+    renderModalList(seenList, Array.from(state.seen), 'No dropped images yet.', 'seen');
+  }
+
+  function syncShortlistFromCheckedTiles() {
+    let changed = false;
+    collectDecideIds().forEach((sid) => {
+      if (!state.shortlist.has(sid) || !state.enjoy.has(sid) || state.seen.has(sid)) {
+        state.shortlist.add(sid);
+        state.enjoy.add(sid);
+        state.seen.delete(sid);
+        changed = true;
+      }
+    });
+    if (changed) saveAllSets();
+  }
+
+  function updateSelection(id, shouldSelect, markSeenOnUnselect) {
+    const sid = String(id || '');
+    if (!sid) return;
+    if (shouldSelect) {
+      state.shortlist.add(sid);
+      state.enjoy.add(sid);
+      state.seen.delete(sid);
+    } else {
+      state.shortlist.delete(sid);
+      state.enjoy.delete(sid);
+      if (markSeenOnUnselect) state.seen.add(sid);
+    }
+    saveAllSets();
+    refreshTileState(sid);
+    updateModalLists();
+    syncHaveState();
+    refreshPreviewControls();
+  }
+
+  function openPreviewById(id) {
+    const sid = String(id || '');
+    if (!sid || !byId.has(sid)) return;
+    const img = byId.get(sid);
+    state.currentPreviewId = sid;
+    if (previewTitle) previewTitle.textContent = String(img.code || sid);
+    if (previewImage) {
+      const full = String(img.image || '');
+      const thumb = String(img.thumb || '');
+      previewImage.onerror = () => {
+        if (thumb && previewImage.src !== thumb) {
+          previewImage.src = thumb;
+        }
+      };
+      previewImage.src = thumb || full;
+      if (full && full !== thumb) {
+        const pre = new Image();
+        pre.onload = () => {
+          if (state.currentPreviewId === sid && previewImage) {
+            previewImage.src = full;
+          }
+        };
+        pre.src = full;
+      }
+      previewImage.alt = String(img.code || sid);
+    }
+    if (previewMeta) {
+      previewMeta.textContent = `${String(img.weather || 'unknown')} • ${String(img.time_of_day || 'unknown')} • ${String(img.season || 'unknown')} • moon: ${String(img.moon_phase || 'unknown')}`;
+    }
+    if (previewOpen) previewOpen.href = String(img.url || '#');
+    refreshPreviewControls();
+    openModal('preview');
+  }
+
+  function closeThumbViewer() {
+    if (!thumbViewer) return;
+    thumbViewer.hidden = true;
+    thumbViewer.removeAttribute('data-active-id');
+    thumbViewerLoadToken += 1;
+    revokeThumbViewerBlobUrl();
+    state.currentThumbViewerId = '';
+    if (thumbViewerImage) {
+      thumbViewerImage.src = '';
+      thumbViewerImage.alt = '';
+    }
+    if (thumbViewerTitle) thumbViewerTitle.textContent = '';
+    if (thumbViewerMeta) {
+      thumbViewerMeta.textContent = '';
+      thumbViewerMeta.hidden = true;
+    }
+  }
+
+  function openThumbViewerById(id) {
+    const sid = String(id || '');
+    if (!sid || !byId.has(sid) || !thumbViewer || !thumbViewerImage) return;
+    const token = ++thumbViewerLoadToken;
+    const img = byId.get(sid);
+    state.currentThumbViewerId = sid;
+    thumbViewer.setAttribute('data-active-id', sid);
+    closeModals();
+    closePanels();
+    const full = String(img.image || '');
+    const thumb = String(img.thumb || '');
+    thumbViewerImage.onerror = () => {
+      if (token !== thumbViewerLoadToken) return;
+      thumbViewerImage.onerror = null;
+      thumbViewerImage.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    };
+    thumbViewerImage.src = '';
+    thumbViewerImage.alt = titleAfterN(img, sid);
+    if (thumbViewerTitle) thumbViewerTitle.textContent = titleAfterN(img, sid);
+    if (thumbViewerMeta) {
+      const meta = minimalMetaText(img);
+      thumbViewerMeta.textContent = meta;
+      thumbViewerMeta.hidden = !meta;
+    }
+    thumbViewer.hidden = false;
+    void setThumbViewerProtectedSource(full || thumb, thumb, token);
+  }
+
+  function render() {
+    const filtered = all.filter(imageMatches);
+    const sorted = applySort(filtered);
+    state.rendered = sorted;
+
+    grid.innerHTML = sorted.map(tileTemplate).join('');
+
+    ensureObserver();
+    grid.querySelectorAll('img[data-src]').forEach(img => observer.observe(img));
+
+    renderCloud(sorted);
+    updateModalLists();
+    syncHaveState();
+    refreshPreviewControls();
+
+    syncUrl();
+  }
+
+  function resetScrollAndRender() {
+    wallScroll.scrollTo({ top: 0, behavior: 'smooth' });
+    render();
+  }
+
+  function closePanels() {
+    [panelCherry, panelFormulas, panelContact].forEach(p => p.classList.remove('open'));
+    [openCherry, openFormulas, openContact].forEach(h => h.setAttribute('aria-expanded', 'false'));
+  }
+
+  function openPanel(which) {
+    closeModals();
+    closePanels();
+    if (which === 'cherrypick') {
+      panelCherry.classList.add('open');
+      openCherry.setAttribute('aria-expanded', 'true');
+    } else if (which === 'formulas') {
+      panelFormulas.classList.add('open');
+      openFormulas.setAttribute('aria-expanded', 'true');
+    } else if (which === 'contact') {
+      panelContact.classList.add('open');
+      openContact.setAttribute('aria-expanded', 'true');
+    }
+  }
+
+  function closeModals() {
+    Object.values(modals).forEach(m => { if (m) m.hidden = true; });
+    if (backdrop) backdrop.hidden = true;
+  }
+
+  function openModal(name) {
+    closeThumbViewer();
+    closePanels();
+    closeModals();
+    if (name === 'enjoy') {
+      // Enjoy is the main wall itself; no overlay modal.
+      return;
+    }
+    if (name === 'decide' || name === 'have') {
+      syncShortlistFromCheckedTiles();
+      updateModalLists();
+      syncHaveState();
+    }
+    if (modals[name]) {
+      modals[name].hidden = false;
+      backdrop.hidden = false;
+    }
+  }
+
+  function schedulePanelClose() {
+    if (panelCloseTimer) clearTimeout(panelCloseTimer);
+    panelCloseTimer = setTimeout(() => closePanels(), 220);
+  }
+
+  function cancelPanelClose() {
+    if (panelCloseTimer) clearTimeout(panelCloseTimer);
+    panelCloseTimer = null;
+  }
+
+  function bindHover(handle, panel, which) {
+    if (!handle || !panel) return;
+    handle.addEventListener('mouseenter', () => { cancelPanelClose(); openPanel(which); });
+    panel.addEventListener('mouseenter', cancelPanelClose);
+    handle.addEventListener('mouseleave', schedulePanelClose);
+    panel.addEventListener('mouseleave', schedulePanelClose);
+  }
+
+  bindHover(openCherry, panelCherry, 'cherrypick');
+  bindHover(openFormulas, panelFormulas, 'formulas');
+  bindHover(openContact, panelContact, 'contact');
+
+  document.querySelectorAll('[data-open-modal]').forEach(btn => {
+    btn.addEventListener('click', () => openModal(btn.getAttribute('data-open-modal')));
+  });
+
+  document.querySelectorAll('[data-close-modal]').forEach(btn => {
+    btn.addEventListener('click', closeModals);
+  });
+
+  if (backdrop) backdrop.addEventListener('click', closeModals);
+  if (thumbViewerClose) thumbViewerClose.addEventListener('click', closeThumbViewer);
+  if (thumbViewerKeep) {
+    thumbViewerKeep.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = String(state.currentThumbViewerId || (thumbViewer ? thumbViewer.getAttribute('data-active-id') : '') || '');
+      if (!id) return;
+      const tile = grid.querySelector(`.ehden365-tile[data-id="${id}"]`);
+      const check = tile ? tile.querySelector('[data-check-shortlist]') : null;
+      if (check) check.checked = true;
+      updateSelection(id, true, false);
+      showToast('it is in Decide now, keep choosing', thumbViewerKeep);
+      hintDecideTab();
+      closeThumbViewer();
+    });
+  }
+  if (thumbViewerDrop) {
+    thumbViewerDrop.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = String(state.currentThumbViewerId || (thumbViewer ? thumbViewer.getAttribute('data-active-id') : '') || '');
+      if (!id) return;
+      const tile = grid.querySelector(`.ehden365-tile[data-id="${id}"]`);
+      const check = tile ? tile.querySelector('[data-check-shortlist]') : null;
+      if (check) check.checked = false;
+      updateSelection(id, false, true);
+      closeThumbViewer();
+    });
+  }
+  if (thumbViewer) {
+    thumbViewer.addEventListener('click', (e) => {
+      if (e.target === thumbViewer) closeThumbViewer();
+    });
+  }
+
+  if (sortSel) {
+    sortSel.addEventListener('change', () => {
+      state.sort = sortSel.value;
+      state.randomSeed = Math.floor(Math.random() * 100000);
+      resetScrollAndRender();
+    });
+  }
+  if (seasonSel) {
+    seasonSel.addEventListener('change', () => {
+      state.season = seasonSel.value;
+      resetScrollAndRender();
+    });
+  }
+  if (colorSel) {
+    colorSel.addEventListener('change', () => {
+      state.colorTemp = colorSel.value;
+      resetScrollAndRender();
+    });
+  }
+
+  if (sizeSlider) {
+    sizeSlider.addEventListener('input', () => {
+      state.tileWidth = parseInt(sizeSlider.value, 10);
+      applyLayout();
+      render();
+    });
+  }
+
+  window.addEventListener('resize', () => {
+    applyLayout();
+  });
+
+  document.addEventListener('click', (e) => {
+    const checkWrap = e.target.closest('.ehden365-tile-check-wrap');
+    if (checkWrap) {
+      e.stopPropagation();
+      return;
+    }
+
+    const tile = e.target.closest('.ehden365-tile');
+    if (tile && !e.target.closest('[data-check-shortlist]')) {
+      e.preventDefault();
+      const id = String(tile.getAttribute('data-id') || '');
+      if (id) openThumbViewerById(id);
+      return;
+    }
+
+    const previewTrigger = e.target.closest('[data-open-preview], [data-preview-id]');
+    if (previewTrigger) {
+      e.preventDefault();
+      const id = previewTrigger.getAttribute('data-open-preview') || previewTrigger.getAttribute('data-preview-id') || '';
+      openPreviewById(id);
+      return;
+    }
+
+    const tagBtn = e.target.closest('[data-tag]');
+    if (tagBtn) {
+      const t = String(tagBtn.getAttribute('data-tag') || '').toLowerCase();
+      if (t) {
+        if (state.tags.has(t)) state.tags.delete(t); else state.tags.add(t);
+        resetScrollAndRender();
+      }
+      return;
+    }
+
+    const clear = e.target.closest('[data-clear-tags]');
+    if (clear) {
+      state.tags.clear();
+      resetScrollAndRender();
+      return;
+    }
+
+    const remove = e.target.closest('[data-remove-id]');
+    if (remove) {
+      const id = String(remove.getAttribute('data-remove-id'));
+      updateSelection(id, false, false);
+      return;
+    }
+
+    const drop = e.target.closest('[data-drop-id]');
+    if (drop) {
+      const id = String(drop.getAttribute('data-drop-id'));
+      updateSelection(id, false, true);
+      return;
+    }
+
+    const restore = e.target.closest('[data-restore-id]');
+    if (restore) {
+      const id = String(restore.getAttribute('data-restore-id'));
+      updateSelection(id, true, false);
+      return;
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    const check = e.target.closest('[data-check-shortlist]');
+    if (!check) return;
+    applyShortlistFromCheckbox(check, true);
+  });
+
+  document.addEventListener('contextmenu', (e) => {
+    if (!thumbViewer || thumbViewer.hidden) return;
+    const target = e.target;
+    if (target && target.closest && target.closest('#ehden365-thumb-viewer')) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  document.addEventListener('dragstart', (e) => {
+    if (!thumbViewer || thumbViewer.hidden) return;
+    const target = e.target;
+    if (target && target.closest && target.closest('#ehden365-thumb-viewer')) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  document.addEventListener('keydown', (e) => {
+    if (thumbViewer && !thumbViewer.hidden) {
+      const key = String(e.key || '').toLowerCase();
+      const hasMod = e.ctrlKey || e.metaKey;
+      if ((hasMod && (key === 's' || key === 'c')) || key === 'printscreen') {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+    }
+    if (e.key === 'Escape') {
+      closeThumbViewer();
+    }
+  }, true);
+
+  function findVariation(img, size, qty, framed) {
+    if (!img || !Array.isArray(img.variations)) return null;
+    for (const v of img.variations) {
+      const a = v.attributes || {};
+      if (a.attribute_pa_size === size && a.attribute_pa_quantity === qty && a.attribute_pa_framed === framed) {
+        return v;
+      }
+    }
+    return null;
+  }
+
+  async function addShortlistToCart() {
+    const ids = Array.from(state.shortlist);
+    if (!ids.length) return;
+
+    haveSubmit.disabled = true;
+    const old = haveSubmit.textContent;
+
+    const size = haveSize.value;
+    const qty = haveQty.value;
+    const framed = haveFramed.value;
+    const frameColor = haveFrameColor.value;
+
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      const img = byId.get(String(id));
+      if (!img) continue;
+      haveSubmit.textContent = `Adding ${i + 1}/${ids.length}`;
+
+      const body = new URLSearchParams();
+      body.append('product_id', String(id));
+      body.append('quantity', '1');
+
+      const v = findVariation(img, size, qty, framed);
+      if (v && v.variation_id) {
+        body.append('variation_id', String(v.variation_id));
+        body.append('variation[attribute_pa_size]', size);
+        body.append('variation[attribute_pa_quantity]', qty);
+        body.append('variation[attribute_pa_framed]', framed);
+      } else {
+        body.append('attribute_pa_size', size);
+        body.append('attribute_pa_quantity', qty);
+        body.append('attribute_pa_framed', framed);
+      }
+      if (framed === 'yes') body.append('ehden365_frame_color', frameColor);
+
+      try {
+        await fetch('/?wc-ajax=add_to_cart', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+          credentials: 'same-origin',
+          body: body.toString()
+        });
+      } catch (_) {
+        // keep iterating
+      }
+    }
+
+    haveSubmit.textContent = old;
+    window.location.href = '/cart/';
+  }
+
+  if (previewKeep) {
+    previewKeep.addEventListener('click', () => {
+      if (!state.currentPreviewId) return;
+      updateSelection(state.currentPreviewId, true, false);
+    });
+  }
+  if (previewDrop) {
+    previewDrop.addEventListener('click', () => {
+      if (!state.currentPreviewId) return;
+      updateSelection(state.currentPreviewId, false, true);
+      closeModals();
+    });
+  }
+  if (previewHave) {
+    previewHave.addEventListener('click', () => {
+      if (!state.currentPreviewId) return;
+      updateSelection(state.currentPreviewId, true, false);
+      openModal('have');
+    });
+  }
+
+  if (haveFramed) haveFramed.addEventListener('change', syncHaveState);
+  if (haveSubmit) haveSubmit.addEventListener('click', addShortlistToCart);
+
+  applyLayout();
+  render();
+})();
+</script>
+    <?php
+
+    return ob_get_clean();
+});

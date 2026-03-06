@@ -1,0 +1,1331 @@
+<?php
+/**
+ * Wamadat Wall - fullscreen responsive thumbnail wall with size slider.
+ */
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+function ehden365_is_wamadat_wall_page() {
+    return function_exists('is_page') && is_page('wamadat-wall');
+}
+
+add_action('template_redirect', function () {
+    if (ehden365_is_wamadat_wall_page()) {
+        add_filter('show_admin_bar', '__return_false');
+    }
+}, 0);
+
+add_filter('body_class', function ($classes) {
+    if (ehden365_is_wamadat_wall_page()) {
+        $classes[] = 'ehden365-wall-page';
+    }
+    return $classes;
+});
+
+function ehden365_wamadat_wall_get_products() {
+    if (!function_exists('wc_get_products')) {
+        return array();
+    }
+
+    $products = wc_get_products(array(
+        'status'   => 'publish',
+        'limit'    => -1,
+        'category' => array('moments-shop'),
+        'return'   => 'objects',
+    ));
+
+    if (empty($products)) {
+        return array();
+    }
+
+    return $products;
+}
+
+add_shortcode('ehden365_wamadat_wall', function () {
+    $products = ehden365_wamadat_wall_get_products();
+
+    $season_filter = isset($_GET['season']) ? sanitize_key((string) wp_unslash($_GET['season'])) : '';
+    if (!in_array($season_filter, array('', 'winter', 'spring', 'summer', 'fall'), true)) {
+        $season_filter = '';
+    }
+
+    $default_sort = ($season_filter !== '') ? 'chrono' : 'time';
+    $sort_mode = isset($_GET['sort']) ? sanitize_key((string) wp_unslash($_GET['sort'])) : $default_sort;
+    if (!in_array($sort_mode, array('random', 'time', 'colors', 'chrono'), true)) {
+        $sort_mode = $default_sort;
+    }
+
+    $product_meta = array();
+    foreach ($products as $p) {
+        if (!$p instanceof WC_Product) {
+            continue;
+        }
+        $pid = $p->get_id();
+        $title = (string) $p->get_name();
+        $record = array();
+        $record_json = get_post_meta($pid, 'ehden365_record', true);
+        if (is_string($record_json) && $record_json !== '') {
+            $decoded = json_decode($record_json, true);
+            if (is_array($decoded)) {
+                $record = $decoded;
+            }
+        }
+
+        $capture = '';
+        if (!empty($record['capture_timestamp'])) {
+            $capture = (string) $record['capture_timestamp'];
+        }
+        if ($capture === '') {
+            $raw = get_post_meta($pid, 'ehden365_capture_timestamp', true);
+            if (is_string($raw)) {
+                $capture = $raw;
+            }
+        }
+
+        $capture_ts = null;
+        if ($capture !== '') {
+            $ts = strtotime($capture);
+            if ($ts !== false) {
+                $capture_ts = (int) $ts;
+            }
+        }
+
+        $month = $capture_ts ? (int) gmdate('n', $capture_ts) : 0;
+        $season = '';
+        if (in_array($month, array(12, 1, 2), true)) {
+            $season = 'winter';
+        } elseif (in_array($month, array(3, 4, 5), true)) {
+            $season = 'spring';
+        } elseif (in_array($month, array(6, 7, 8), true)) {
+            $season = 'summer';
+        } elseif (in_array($month, array(9, 10, 11), true)) {
+            $season = 'fall';
+        }
+
+        $minutes = 99999;
+        if ($capture !== '') {
+            if (preg_match('/\s(\d{2}):(\d{2})/', $capture, $m)) {
+                $minutes = ((int) $m[1] * 60) + (int) $m[2];
+            } elseif (preg_match('/T(\d{2}):(\d{2})/', $capture, $m)) {
+                $minutes = ((int) $m[1] * 60) + (int) $m[2];
+            } elseif ($capture_ts) {
+                $minutes = ((int) gmdate('H', $capture_ts) * 60) + (int) gmdate('i', $capture_ts);
+            }
+        }
+
+        $q4 = '';
+        if (isset($record['analysis']['quantized_avg']['4bit']) && $record['analysis']['quantized_avg']['4bit'] !== '') {
+            $q4 = strtoupper((string) $record['analysis']['quantized_avg']['4bit']);
+        }
+        $q4_num = 999999;
+        if ($q4 !== '') {
+            if (ctype_xdigit($q4)) {
+                $q4_num = hexdec($q4);
+            } elseif (is_numeric($q4)) {
+                $q4_num = (int) $q4;
+            }
+        }
+
+        $product_meta[$pid] = array(
+            'title' => $title,
+            'season' => $season,
+            'minutes' => (int) $minutes,
+            'q4_num' => (int) $q4_num,
+            'capture_ts' => $capture_ts ? (int) $capture_ts : 2147483647,
+        );
+    }
+
+    if ($season_filter !== '') {
+        $products = array_values(array_filter($products, function ($p) use ($product_meta, $season_filter) {
+            if (!$p instanceof WC_Product) {
+                return false;
+            }
+            $pid = $p->get_id();
+            if (!isset($product_meta[$pid])) {
+                return false;
+            }
+            return $product_meta[$pid]['season'] === $season_filter;
+        }));
+    }
+
+    if ($sort_mode === 'random') {
+        shuffle($products);
+    } elseif ($sort_mode === 'colors') {
+        usort($products, function ($a, $b) use ($product_meta) {
+            if (!$a instanceof WC_Product || !$b instanceof WC_Product) {
+                return 0;
+            }
+            $ka = isset($product_meta[$a->get_id()]) ? $product_meta[$a->get_id()] : array('q4_num' => 999999, 'title' => (string) $a->get_name());
+            $kb = isset($product_meta[$b->get_id()]) ? $product_meta[$b->get_id()] : array('q4_num' => 999999, 'title' => (string) $b->get_name());
+            if ($ka['q4_num'] !== $kb['q4_num']) {
+                return ($ka['q4_num'] < $kb['q4_num']) ? -1 : 1;
+            }
+            return strnatcasecmp((string) $ka['title'], (string) $kb['title']);
+        });
+    } elseif ($sort_mode === 'time') {
+        usort($products, function ($a, $b) use ($product_meta) {
+            if (!$a instanceof WC_Product || !$b instanceof WC_Product) {
+                return 0;
+            }
+            $ka = isset($product_meta[$a->get_id()]) ? $product_meta[$a->get_id()] : array('minutes' => 99999, 'title' => (string) $a->get_name());
+            $kb = isset($product_meta[$b->get_id()]) ? $product_meta[$b->get_id()] : array('minutes' => 99999, 'title' => (string) $b->get_name());
+            if ($ka['minutes'] !== $kb['minutes']) {
+                return ($ka['minutes'] < $kb['minutes']) ? -1 : 1;
+            }
+            return strnatcasecmp((string) $ka['title'], (string) $kb['title']);
+        });
+    } else {
+        usort($products, function ($a, $b) use ($product_meta) {
+            if (!$a instanceof WC_Product || !$b instanceof WC_Product) {
+                return 0;
+            }
+            $ka = isset($product_meta[$a->get_id()]) ? $product_meta[$a->get_id()] : array('capture_ts' => 2147483647, 'title' => (string) $a->get_name());
+            $kb = isset($product_meta[$b->get_id()]) ? $product_meta[$b->get_id()] : array('capture_ts' => 2147483647, 'title' => (string) $b->get_name());
+            if ($ka['capture_ts'] !== $kb['capture_ts']) {
+                return ($ka['capture_ts'] < $kb['capture_ts']) ? -1 : 1;
+            }
+            return strnatcasecmp((string) $ka['title'], (string) $kb['title']);
+        });
+    }
+
+    $count = count($products);
+    $random_url = esc_url(add_query_arg('sort', 'random'));
+    $time_url = esc_url(add_query_arg('sort', 'time'));
+    $colors_url = esc_url(add_query_arg('sort', 'colors'));
+    $all_url = esc_url(remove_query_arg(array('season', 'sort')));
+    $winter_url = esc_url(remove_query_arg('sort', add_query_arg('season', 'winter')));
+    $spring_url = esc_url(remove_query_arg('sort', add_query_arg('season', 'spring')));
+    $summer_url = esc_url(remove_query_arg('sort', add_query_arg('season', 'summer')));
+    $fall_url = esc_url(remove_query_arg('sort', add_query_arg('season', 'fall')));
+    $pricing_settings = function_exists('ehden365_art_engine_settings')
+        ? ehden365_art_engine_settings()
+        : array('base_a4_print' => 195, 'base_a4_frame' => 20);
+    $base_print = isset($pricing_settings['base_a4_print']) ? (float) $pricing_settings['base_a4_print'] : 195.0;
+    $base_frame = isset($pricing_settings['base_a4_frame']) ? (float) $pricing_settings['base_a4_frame'] : 20.0;
+    $modal_data = array();
+
+    ob_start();
+    ?>
+    <section class="ehden365-wall" data-ehden365-wall>
+      <div class="ehden365-wall-grid" id="ehden365-wall-grid">
+        <?php foreach ($products as $product) :
+            if (!$product instanceof WC_Product) {
+                continue;
+            }
+            $pid = $product->get_id();
+            $img_id = $product->get_image_id();
+            $img = wp_get_attachment_image_src($img_id, 'medium_large');
+            if (!$img) {
+                continue;
+            }
+            $title = (string) $product->get_name();
+            $url = get_permalink($pid);
+            $variations = array();
+            if ($product->is_type('variable')) {
+                foreach ($product->get_available_variations() as $variation) {
+                    if (empty($variation['variation_id']) || empty($variation['attributes'])) {
+                        continue;
+                    }
+                    $variations[] = array(
+                        'variation_id' => (int) $variation['variation_id'],
+                        'attributes' => $variation['attributes'],
+                        'display_price' => isset($variation['display_price']) ? (float) $variation['display_price'] : 0,
+                    );
+                }
+            }
+
+            $image_thumb = wp_get_attachment_image_url($img_id, 'medium');
+            if (!$image_thumb) {
+                $image_thumb = wp_get_attachment_image_url($img_id, 'woocommerce_thumbnail');
+            }
+            if (!$image_thumb) {
+                $image_thumb = wp_get_attachment_image_url($img_id, 'thumbnail');
+            }
+            $image_large = wp_get_attachment_image_url($img_id, 'full');
+            if (!$image_large) {
+                $image_large = wp_get_attachment_image_url($img_id, 'large');
+            }
+
+            $popup_title = $title;
+            if (preg_match('/N(\d+)/i', $title, $m)) {
+                $popup_title = $m[1];
+            }
+
+            $weather = array();
+            $quantization = array();
+            $capture_timestamp = (string) get_post_meta($pid, 'ehden365_capture_timestamp', true);
+            $record_json = get_post_meta($pid, 'ehden365_record', true);
+            if (is_string($record_json) && $record_json !== '') {
+                $record = json_decode($record_json, true);
+                if (is_array($record)) {
+                    if ($capture_timestamp === '' && !empty($record['capture_timestamp'])) {
+                        $capture_timestamp = (string) $record['capture_timestamp'];
+                    }
+                    if (isset($record['weather']) && is_array($record['weather'])) {
+                        $weather = $record['weather'];
+                    } elseif (isset($record['context']['weather']) && is_array($record['context']['weather'])) {
+                        $weather = $record['context']['weather'];
+                    }
+                    if ($capture_timestamp === '' && !empty($record['metadata']['exif']['DateTimeOriginal'])) {
+                        $capture_timestamp = (string) $record['metadata']['exif']['DateTimeOriginal'];
+                    }
+                    if (isset($record['analysis']['quantized_avg']) && is_array($record['analysis']['quantized_avg'])) {
+                        $quantization = $record['analysis']['quantized_avg'];
+                    }
+                }
+            }
+
+            if (empty($weather)) {
+                $weather = array(
+                    'weather_code' => get_post_meta($pid, 'ehden365_weather_code', true),
+                    'temperature_c' => get_post_meta($pid, 'ehden365_temp_c', true),
+                    'humidity_percent' => get_post_meta($pid, 'ehden365_humidity_percent', true),
+                    'precipitation_mm' => get_post_meta($pid, 'ehden365_precipitation_mm', true),
+                );
+            }
+
+            $modal_data[$pid] = array(
+                'product_id' => $pid,
+                'title' => $popup_title,
+                'thumb' => $image_thumb ? $image_thumb : ($image_large ? $image_large : ''),
+                'image' => $image_large ? $image_large : '',
+                'url' => $url,
+                'base_price' => (float) max(0, round($base_print)),
+                'base_print' => (float) $base_print,
+                'base_frame' => (float) $base_frame,
+                'capture_timestamp' => $capture_timestamp,
+                'weather' => is_array($weather) ? $weather : array(),
+                'quantization' => is_array($quantization) ? $quantization : array(),
+                'variations' => $variations,
+            );
+        ?>
+          <article class="ehden365-wall-item">
+            <label class="ehden365-wall-pick-wrap" title="Select this product">
+              <input class="ehden365-wall-pick ehden365-pick" type="checkbox" data-product-id="<?php echo esc_attr((string) $pid); ?>" data-product-url="<?php echo esc_url($url); ?>" />
+              <span class="ehden365-wall-pick-box"></span>
+            </label>
+            <a class="ehden365-wall-item-link ehden365-open-modal" href="#" data-product-id="<?php echo esc_attr((string) $pid); ?>" title="<?php echo esc_attr($title); ?>">
+              <img
+                src="<?php echo esc_url($img[0]); ?>"
+                alt="<?php echo esc_attr($title); ?>"
+                loading="lazy"
+                decoding="async"
+                sizes="(max-width: 1400px) 20vw, 220px"
+              />
+            </a>
+          </article>
+        <?php endforeach; ?>
+      </div>
+
+      <script id="ehden365-gallery-data" type="application/json"><?php echo wp_json_encode($modal_data); ?></script>
+      <div id="ehden365-moment-modal" class="ehden365-modal" aria-hidden="true">
+        <div class="ehden365-modal__backdrop" data-close="1"></div>
+        <div class="ehden365-modal__panel" role="dialog" aria-modal="true" aria-label="Wamda options">
+          <button type="button" class="ehden365-modal__close" data-close="1">&times;</button>
+          <div class="ehden365-modal__media">
+            <img id="ehden365-modal-image" src="" alt="Wamda preview" />
+            <div class="ehden365-modal__overlay">
+              <div class="ehden365-modal__overlay-backdrop">
+                <div id="ehden365-modal-title" class="ehden365-modal__title ehden365-modal__title--overlay"></div>
+                <div id="ehden365-modal-meta" class="ehden365-modal__meta ehden365-modal__meta--overlay" hidden></div>
+              </div>
+            </div>
+            <div class="ehden365-modal__controls ehden365-modal__controls--overlay">
+              <div class="ehden365-modal__row">
+                <label>Size<select id="ehden365-opt-size"></select></label>
+                <label>Quantity<select id="ehden365-opt-qty"></select></label>
+              </div>
+              <div class="ehden365-modal__row ehden365-modal__row--secondary">
+                <label>Framed<select id="ehden365-opt-framed"></select></label>
+                <label id="ehden365-frame-color-wrap" class="ehden365-frame-color-wrap">Frame Color<select id="ehden365-opt-frame-color"></select></label>
+              </div>
+              <div id="ehden365-modal-price" class="ehden365-modal__price"></div>
+              <div class="ehden365-modal__actions">
+                <button type="button" id="ehden365-modal-buy" class="button">Buy</button>
+                <details id="ehden365-share-dropup" class="ehden365-share-dropup">
+                  <summary>Share</summary>
+                  <div id="ehden365-share-menu" class="ehden365-share-menu"></div>
+                </details>
+              </div>
+            </div>
+            <div id="ehden365-curation-actions" class="ehden365-curation-actions" hidden>
+              <button type="button" id="ehden365-curation-keep" class="button">Keep</button>
+              <button type="button" id="ehden365-curation-drop" class="button">Drop</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ehden365-hud">
+        <button type="button" class="ehden365-tab-handle is-active" data-tab-target="explore">Explore</button>
+        <button type="button" class="ehden365-tab-handle" data-tab-target="decide">Decide</button>
+        <button type="button" class="ehden365-tab-handle" data-tab-target="buy">Buy</button>
+      </div>
+
+      <aside class="ehden365-tab-panel is-open" data-tab-panel="explore">
+        <div class="ehden365-tab-panel__head">
+          <strong>Explore</strong>
+          <button type="button" class="ehden365-tab-close" data-close-panel="explore">Close</button>
+        </div>
+        <div class="ehden365-wall-toolbar__left">
+          <span class="ehden365-wall-count"><?php echo esc_html((string) $count); ?> images</span>
+          <span id="ehden365-wall-picked-count" class="ehden365-wall-picked-count">0 in pool</span>
+        </div>
+        <div class="ehden365-wall-switch" role="navigation" aria-label="Wall sort">
+          <a class="ehden365-wall-link <?php echo $sort_mode === 'random' ? 'is-active' : ''; ?>" href="<?php echo $random_url; ?>">Random</a>
+          <span>|</span>
+          <a class="ehden365-wall-link <?php echo $sort_mode === 'time' ? 'is-active' : ''; ?>" href="<?php echo $time_url; ?>">Time</a>
+          <span>|</span>
+          <a class="ehden365-wall-link <?php echo $sort_mode === 'colors' ? 'is-active' : ''; ?>" href="<?php echo $colors_url; ?>">Colors</a>
+        </div>
+        <div class="ehden365-wall-switch" role="navigation" aria-label="Season filter">
+          <a class="ehden365-wall-link <?php echo $season_filter === 'winter' ? 'is-active' : ''; ?>" href="<?php echo $winter_url; ?>">Winter</a>
+          <span>|</span>
+          <a class="ehden365-wall-link <?php echo $season_filter === 'spring' ? 'is-active' : ''; ?>" href="<?php echo $spring_url; ?>">Spring</a>
+          <span>|</span>
+          <a class="ehden365-wall-link <?php echo $season_filter === 'summer' ? 'is-active' : ''; ?>" href="<?php echo $summer_url; ?>">Summer</a>
+          <span>|</span>
+          <a class="ehden365-wall-link <?php echo $season_filter === 'fall' ? 'is-active' : ''; ?>" href="<?php echo $fall_url; ?>">Fall</a>
+          <span>|</span>
+          <a class="ehden365-wall-link <?php echo $season_filter === '' ? 'is-active' : ''; ?>" href="<?php echo $all_url; ?>">All</a>
+        </div>
+        <label class="ehden365-wall-slider-wrap" for="ehden365-wall-size">
+          <span>Thumb Size</span>
+          <input id="ehden365-wall-size" type="range" min="100" max="320" step="2" value="132" />
+          <span id="ehden365-wall-size-value">132px</span>
+        </label>
+      </aside>
+
+      <aside class="ehden365-tab-panel" data-tab-panel="decide">
+        <div class="ehden365-tab-panel__head">
+          <strong>Decide</strong>
+          <button type="button" class="ehden365-tab-close" data-close-panel="decide">Close</button>
+        </div>
+        <div class="ehden365-wall-toolbar__left">
+          <span id="ehden365-decide-count">0 shortlisted</span>
+        </div>
+        <div class="ehden365-wall-toolbar__right">
+          <button type="button" id="ehden365-pool-open-first" class="button" disabled>Preview First</button>
+          <button type="button" id="ehden365-pool-clear" class="button" disabled>Clear Pool</button>
+        </div>
+        <div id="ehden365-pool-list" class="ehden365-pool-list" aria-live="polite"></div>
+      </aside>
+
+      <aside class="ehden365-tab-panel" data-tab-panel="buy">
+        <div class="ehden365-tab-panel__head">
+          <strong>Buy</strong>
+          <button type="button" class="ehden365-tab-close" data-close-panel="buy">Close</button>
+        </div>
+        <div class="ehden365-wall-toolbar__left">
+          <span id="ehden365-buy-count">0 ready</span>
+        </div>
+        <div class="ehden365-buy-form">
+          <div class="ehden365-modal__row">
+            <label>Size
+              <select id="ehden365-batch-size">
+                <option value="a4">25x35cm</option>
+                <option value="a3">35x50cm</option>
+                <option value="a2">50x70cm</option>
+              </select>
+            </label>
+            <label>Quantity
+              <select id="ehden365-batch-qty">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+          </div>
+          <div class="ehden365-modal__row ehden365-modal__row--secondary">
+            <label>Framed
+              <select id="ehden365-batch-framed">
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
+            </label>
+            <label id="ehden365-batch-frame-color-wrap">Frame Color
+              <select id="ehden365-batch-frame-color">
+                <option value="wood">Wood</option>
+                <option value="black">Black</option>
+                <option value="brown">Brown</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="ehden365-wall-toolbar__right">
+          <button type="button" id="ehden365-batch-add-cart" class="button" disabled>Add Pool To Cart</button>
+        </div>
+      </aside>
+    </section>
+
+    <style>
+      html,
+      body {
+        background: #000 !important;
+        margin-top: 0 !important;
+      }
+
+      html.admin-bar,
+      body.admin-bar {
+        margin-top: 0 !important;
+      }
+
+      body.ehden365-wall-page #masthead,
+      body.ehden365-wall-page .site-header,
+      body.ehden365-wall-page .storefront-primary-navigation,
+      body.ehden365-wall-page .primary-navigation,
+      body.ehden365-wall-page .main-navigation,
+      body.ehden365-wall-page .handheld-navigation,
+      body.ehden365-wall-page .storefront-breadcrumb,
+      body.ehden365-wall-page #secondary,
+      body.ehden365-wall-page #colophon,
+      body.ehden365-wall-page .site-footer,
+      body.ehden365-wall-page .entry-header {
+        display: none !important;
+      }
+
+      body.ehden365-wall-page #wpadminbar {
+        display: none !important;
+      }
+
+      body.ehden365-wall-page #masthead {
+        height: 0 !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+      }
+
+      body.ehden365-wall-page,
+      body.ehden365-wall-page .site,
+      body.ehden365-wall-page .site-content,
+      body.ehden365-wall-page .content-area,
+      body.ehden365-wall-page .site-main,
+      body.ehden365-wall-page .hentry,
+      body.ehden365-wall-page .entry-content {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        max-width: none !important;
+        min-height: 100vh !important;
+      }
+
+      .ehden365-wall {
+        --wall-size: 200px;
+        --wall-gap: 1px;
+        position: fixed;
+        top: 50px;
+        left: 50px;
+        right: 50px;
+        bottom: 0;
+        background: #000;
+        color: #f3f3f3;
+        overflow: auto;
+      }
+
+      .ehden365-hud {
+        position: fixed;
+        z-index: 26;
+        inset: 0;
+        pointer-events: none;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+      }
+
+      .ehden365-tab-handle {
+        pointer-events: auto;
+        position: relative;
+        z-index: 27;
+        background: rgba(8, 8, 8, 0.86);
+        color: #f2f2f2;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-radius: 12px;
+        backdrop-filter: blur(5px);
+        font-size: 13px;
+        line-height: 1;
+        letter-spacing: .01em;
+        padding: 10px 12px;
+        cursor: pointer;
+        margin: 10px 5px 0;
+        align-self: flex-start;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: auto;
+        min-width: 0;
+        height: auto;
+        min-height: 0;
+        max-height: none;
+        line-height: 1;
+        white-space: nowrap;
+        flex: 0 0 auto;
+      }
+
+      .ehden365-tab-handle[data-tab-target="explore"] {
+        top: 0;
+        left: auto;
+      }
+
+      .ehden365-tab-handle[data-tab-target="decide"] {
+        top: 0;
+        right: auto;
+      }
+
+      .ehden365-tab-handle[data-tab-target="buy"] {
+        top: 0;
+        right: auto;
+      }
+
+      .ehden365-tab-handle.is-active {
+        border-color: rgba(255, 255, 255, 0.52);
+        background: rgba(22, 22, 22, 0.92);
+      }
+
+      .ehden365-tab-panel {
+        position: fixed;
+        z-index: 25;
+        width: min(420px, calc(100vw - 24px));
+        max-height: min(78vh, 760px);
+        overflow: auto;
+        display: none;
+        gap: 8px;
+        padding: 12px;
+        background: rgba(8, 8, 8, 0.84);
+        border: 1px solid rgba(255, 255, 255, 0.20);
+        border-radius: 14px;
+        color: #f2f2f2;
+        backdrop-filter: blur(5px);
+      }
+
+      .ehden365-tab-panel.is-open {
+        display: grid;
+      }
+
+      .ehden365-tab-panel[data-tab-panel="explore"] {
+        top: 58px;
+        left: 12px;
+      }
+
+      .ehden365-tab-panel[data-tab-panel="decide"] {
+        top: 58px;
+        right: 12px;
+      }
+
+      .ehden365-tab-panel[data-tab-panel="buy"] {
+        right: 12px;
+        bottom: 58px;
+      }
+
+      .ehden365-tab-panel__head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .ehden365-tab-close {
+        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        color: #ddd;
+        border-radius: 8px;
+        padding: 4px 8px;
+        cursor: pointer;
+        font-size: 12px;
+      }
+
+      .ehden365-pool-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+        gap: 6px;
+      }
+
+      .ehden365-pool-item {
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 8px;
+        overflow: hidden;
+        background: rgba(20, 20, 20, 0.86);
+      }
+
+      .ehden365-pool-item img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 3 / 2;
+        object-fit: cover;
+      }
+
+      .ehden365-pool-item__meta {
+        font-size: 11px;
+        padding: 4px;
+        display: grid;
+        gap: 4px;
+      }
+
+      .ehden365-pool-item__meta button {
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: rgba(0, 0, 0, 0.45);
+        color: #eee;
+        border-radius: 6px;
+        padding: 2px 4px;
+        font-size: 10px;
+        cursor: pointer;
+      }
+
+      .ehden365-buy-form {
+        display: grid;
+        gap: 8px;
+      }
+
+      .ehden365-wall-float {
+        position: fixed;
+        left: 10px;
+        bottom: 10px;
+        z-index: 20;
+        display: grid;
+        gap: 6px;
+        padding: 10px;
+        background: rgba(8, 8, 8, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 6px;
+        backdrop-filter: blur(4px);
+      }
+
+      .ehden365-wall-toolbar__left {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 13px;
+      }
+
+      .ehden365-wall-toolbar__right {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .ehden365-wall-count {
+        opacity: 0.82;
+        font-size: 12px;
+      }
+
+      .ehden365-wall-picked-count {
+        opacity: 0.82;
+        font-size: 12px;
+      }
+
+      .ehden365-wall-slider-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .ehden365-wall-slider-wrap input[type="range"] {
+        width: 170px;
+      }
+
+      .ehden365-wall-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+      }
+
+      .ehden365-wall-link {
+        color: #ddd;
+        text-decoration: none;
+      }
+
+      .ehden365-wall-link.is-active {
+        color: #fff;
+        font-weight: 700;
+      }
+
+      .ehden365-wall-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(var(--wall-size), var(--wall-size)));
+        justify-content: start;
+        gap: var(--wall-gap);
+        padding: 0;
+        width: 100%;
+      }
+
+      .ehden365-wall-item {
+        position: relative;
+        display: block;
+        background: #000;
+        aspect-ratio: 3 / 2;
+        overflow: hidden;
+      }
+
+      .ehden365-wall-item-link {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      .ehden365-wall-pick-wrap {
+        position: absolute;
+        top: 4px;
+        left: 4px;
+        z-index: 5;
+        display: inline-flex;
+        width: 14px;
+        height: 14px;
+        cursor: pointer;
+      }
+
+      .ehden365-wall-pick {
+        position: absolute;
+        opacity: 0;
+        inset: 0;
+        margin: 0;
+        cursor: pointer;
+      }
+
+      .ehden365-wall-pick-box {
+        width: 14px;
+        height: 14px;
+        border: 1px solid #111;
+        background: rgba(255, 255, 255, 0.95);
+        position: relative;
+      }
+
+      .ehden365-wall-pick:checked + .ehden365-wall-pick-box {
+        background: #111;
+      }
+
+      .ehden365-wall-pick:checked + .ehden365-wall-pick-box::after {
+        content: "";
+        position: absolute;
+        width: 4px;
+        height: 8px;
+        border: solid #fff;
+        border-width: 0 1px 1px 0;
+        transform: rotate(45deg);
+        top: 1px;
+        left: 4px;
+      }
+
+      .ehden365-wall-item img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        transform: scale(1.001);
+      }
+      .ehden365-wall-item.is-picked::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        box-shadow: inset 0 0 0 3px #22c55e;
+        z-index: 3;
+        pointer-events: none;
+      }
+      .ehden365-wall-item.is-seen::after {
+        content: "Seen";
+        position: absolute;
+        left: -18%;
+        right: -18%;
+        top: 42%;
+        transform: rotate(-18deg);
+        background: rgba(0, 0, 0, 0.52);
+        color: rgba(255, 255, 255, 0.92);
+        text-align: center;
+        font-size: 12px;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+        padding: 5px 0;
+        z-index: 4;
+        pointer-events: none;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__panel {
+        display: block !important;
+        background: #101010 !important;
+        border: 1px solid rgba(255, 255, 255, 0.16) !important;
+        border-radius: 20px !important;
+        box-shadow: 0 32px 120px rgba(0, 0, 0, 0.65) !important;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__close {
+        color: #f6f6f6 !important;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__media {
+        position: relative !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        border-radius: 16px !important;
+        overflow: hidden !important;
+        background: #000 !important;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__controls {
+        background: #141414 !important;
+        border: 1px solid rgba(255, 255, 255, 0.10) !important;
+        border-radius: 16px !important;
+        padding: 10px !important;
+        color: #e8e8e8 !important;
+      }
+      body.ehden365-wall-page .ehden365-modal__controls--overlay {
+        position: absolute !important;
+        right: 14px;
+        bottom: 14px;
+        width: min(42%, 360px);
+        z-index: 3;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__controls label,
+      body.ehden365-wall-page .ehden365-modal__price,
+      body.ehden365-wall-page .ehden365-along-with__title {
+        color: #efefef !important;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__controls select {
+        background: #0f0f0f !important;
+        border-color: #2c2c2c !important;
+        color: #f2f2f2 !important;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__controls option {
+        background: #0f0f0f !important;
+        color: #f2f2f2 !important;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__actions .button,
+      body.ehden365-wall-page .ehden365-share-list .button {
+        background: #1f1f1f !important;
+        border-color: #3a3a3a !important;
+        color: #f2f2f2 !important;
+      }
+      body.ehden365-wall-page .ehden365-modal__actions { align-items: flex-end; }
+      body.ehden365-wall-page .ehden365-share-dropup { position: relative; }
+      body.ehden365-wall-page .ehden365-share-dropup > summary {
+        list-style: none;
+        cursor: pointer;
+        background: #1f1f1f;
+        border: 1px solid #3a3a3a;
+        color: #f2f2f2;
+        border-radius: 6px;
+        min-height: 24px;
+        padding: 3px 8px;
+        font-size: 11px;
+        line-height: 1.5;
+      }
+      body.ehden365-wall-page .ehden365-share-dropup > summary::-webkit-details-marker { display: none; }
+      body.ehden365-wall-page .ehden365-share-dropup .ehden365-share-menu {
+        display: none;
+        position: absolute;
+        right: 0;
+        bottom: calc(100% + 6px);
+        min-width: 210px;
+        background: rgba(20, 20, 20, 0.98);
+        border: 1px solid #3a3a3a;
+        border-radius: 10px;
+        padding: 8px;
+        z-index: 6;
+      }
+      body.ehden365-wall-page .ehden365-share-dropup[open] .ehden365-share-menu { display: block; }
+
+      body.ehden365-wall-page .ehden365-share-menu,
+      body.ehden365-wall-page .ehden365-along-with {
+        border-color: #333 !important;
+        color: #ddd !important;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__overlay {
+        position: absolute;
+        left: 14px;
+        bottom: 14px;
+        width: min(66%, 760px);
+        pointer-events: none;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__overlay-backdrop {
+        background: rgba(10, 10, 10, 0.46);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-radius: 14px;
+        backdrop-filter: blur(5px);
+        padding: 10px 12px;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__title--overlay {
+        color: #fff !important;
+        margin: 0 !important;
+        font-size: 24px !important;
+        line-height: 1.1 !important;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__meta--overlay {
+        border: 0 !important;
+        background: transparent !important;
+        padding: 6px 0 0 !important;
+        margin: 0 !important;
+        font-size: 12px !important;
+        color: #e7e7e7 !important;
+      }
+
+      body.ehden365-wall-page .ehden365-modal__meta--overlay .ehden365-modal__meta-key {
+        color: #bfbfbf !important;
+      }
+
+      body.ehden365-wall-page .ehden365-curation-actions {
+        position: absolute;
+        right: 14px;
+        bottom: 14px;
+        z-index: 4;
+        display: flex;
+        gap: 8px;
+      }
+      body.ehden365-wall-page .ehden365-curation-actions .button {
+        background: rgba(12, 12, 12, 0.9) !important;
+        border: 1px solid rgba(255, 255, 255, 0.35) !important;
+        color: #f2f2f2 !important;
+        border-radius: 8px !important;
+        min-height: 28px !important;
+      }
+
+      @media (max-width: 980px) {
+        body.ehden365-wall-page .ehden365-modal__overlay {
+          width: calc(100% - 28px);
+        }
+        body.ehden365-wall-page .ehden365-modal__controls--overlay {
+          width: min(52%, 340px);
+        }
+      }
+
+      @media (max-width: 420px) {
+        .ehden365-wall {
+          top: 20px;
+          left: 20px;
+          right: 20px;
+        }
+        .ehden365-tab-panel {
+          width: calc(100vw - 16px);
+        }
+        .ehden365-tab-panel[data-tab-panel="explore"],
+        .ehden365-tab-panel[data-tab-panel="decide"] {
+          top: 48px;
+          left: 8px;
+          right: 8px;
+        }
+        .ehden365-tab-panel[data-tab-panel="buy"] {
+          left: 8px;
+          right: 8px;
+          bottom: 48px;
+        }
+      }
+    </style>
+
+    <script>
+      (function () {
+        var root = document.querySelector('[data-ehden365-wall]');
+        if (!root) return;
+        var slider = document.getElementById('ehden365-wall-size');
+        var value = document.getElementById('ehden365-wall-size-value');
+        var picks = Array.prototype.slice.call(document.querySelectorAll('.ehden365-wall-pick'));
+        var pickedCount = document.getElementById('ehden365-wall-picked-count');
+        var decideCount = document.getElementById('ehden365-decide-count');
+        var buyCount = document.getElementById('ehden365-buy-count');
+        var poolList = document.getElementById('ehden365-pool-list');
+        var previewFirst = document.getElementById('ehden365-pool-open-first');
+        var clearPool = document.getElementById('ehden365-pool-clear');
+        var batchAdd = document.getElementById('ehden365-batch-add-cart');
+        var batchSize = document.getElementById('ehden365-batch-size');
+        var batchQty = document.getElementById('ehden365-batch-qty');
+        var batchFramed = document.getElementById('ehden365-batch-framed');
+        var batchFrameWrap = document.getElementById('ehden365-batch-frame-color-wrap');
+        var batchFrame = document.getElementById('ehden365-batch-frame-color');
+        var curationKeep = document.getElementById('ehden365-curation-keep');
+        var curationDrop = document.getElementById('ehden365-curation-drop');
+        var tabHandles = Array.prototype.slice.call(document.querySelectorAll('.ehden365-tab-handle'));
+        var tabPanels = Array.prototype.slice.call(document.querySelectorAll('.ehden365-tab-panel'));
+        var tabCloseBtns = Array.prototype.slice.call(document.querySelectorAll('.ehden365-tab-close'));
+        var dataEl = document.getElementById('ehden365-gallery-data');
+        var products = {};
+        try { products = dataEl ? JSON.parse(dataEl.textContent || '{}') : {}; } catch (e) { products = {}; }
+        if (!slider || !value) return;
+
+        var keySize = 'ehden365_wall_size_v1';
+        var keyPool = 'ehden365_wall_pool_v1';
+        var keySeen = 'ehden365_wall_seen_v1';
+        var keyTab = 'ehden365_wall_tab_v1';
+        var saved = parseInt(localStorage.getItem(keySize) || '', 10);
+        if (!isNaN(saved) && saved >= 100 && saved <= 320) slider.value = String(saved);
+        var curationCurrentId = '';
+
+        var poolIds = new Set();
+        var seenIds = new Set();
+        try {
+          var rawPool = JSON.parse(localStorage.getItem(keyPool) || '[]');
+          if (Array.isArray(rawPool)) rawPool.forEach(function (id) { if (id !== null && id !== undefined && id !== '') poolIds.add(String(id)); });
+        } catch (e) {}
+        try {
+          var rawSeen = JSON.parse(localStorage.getItem(keySeen) || '[]');
+          if (Array.isArray(rawSeen)) rawSeen.forEach(function (id) { if (id !== null && id !== undefined && id !== '') seenIds.add(String(id)); });
+        } catch (e) {}
+
+        function apply() {
+          var px = parseInt(slider.value || '200', 10);
+          root.style.setProperty('--wall-size', px + 'px');
+          value.textContent = px + 'px';
+          localStorage.setItem(keySize, String(px));
+        }
+
+        function savePool() {
+          localStorage.setItem(keyPool, JSON.stringify(Array.from(poolIds)));
+        }
+        function saveSeen() {
+          localStorage.setItem(keySeen, JSON.stringify(Array.from(seenIds)));
+        }
+
+        function getPoolArray() {
+          return Array.from(poolIds);
+        }
+
+        function syncPoolChecks() {
+          picks.forEach(function (p) {
+            var id = String(p.getAttribute('data-product-id') || '');
+            p.checked = poolIds.has(id);
+            var card = p.closest('.ehden365-wall-item');
+            if (card) {
+              card.classList.toggle('is-picked', p.checked);
+              card.classList.toggle('is-seen', seenIds.has(id));
+            }
+          });
+        }
+
+        function renderPoolList() {
+          if (!poolList) return;
+          var ids = getPoolArray();
+          if (!ids.length) {
+            poolList.innerHTML = '<div class="ehden365-pool-empty">Pool is empty.</div>';
+            return;
+          }
+          var html = '';
+          ids.forEach(function (id) {
+            var prod = products[id] || products[String(id)];
+            if (!prod) return;
+            var title = String(prod.title || id);
+            var src = String(prod.thumb || prod.image || '');
+            html += '<article class="ehden365-pool-item">'
+              + '<img src="' + src + '" alt="' + title.replace(/"/g, '&quot;') + '" loading="lazy" decoding="async" />'
+              + '<div class="ehden365-pool-item__meta">'
+              + '<span>' + title + '</span>'
+              + '<button type="button" data-pool-open="' + id + '">Preview</button>'
+              + '<button type="button" data-pool-remove="' + id + '">Remove</button>'
+              + '</div>'
+              + '</article>';
+          });
+          poolList.innerHTML = html;
+        }
+
+        function syncPoolState() {
+          var n = poolIds.size;
+          if (pickedCount) pickedCount.textContent = n + ' in pool';
+          if (decideCount) decideCount.textContent = n + ' shortlisted';
+          if (buyCount) buyCount.textContent = n + ' ready';
+          if (previewFirst) previewFirst.disabled = n < 1;
+          if (clearPool) clearPool.disabled = n < 1;
+          if (batchAdd) batchAdd.disabled = n < 1;
+          syncPoolChecks();
+          renderPoolList();
+        }
+
+        function openPoolItem(id, mode) {
+          curationCurrentId = String(id || '');
+          var selector = '.ehden365-open-modal[data-product-id="' + String(id) + '"]';
+          var opener = document.querySelector(selector);
+          if (window.ehden365OpenModal) {
+            window.ehden365OpenModal(String(id), { mode: mode || 'default' });
+            return;
+          }
+          if (opener) opener.click();
+        }
+
+        function findVariation(prod, size, qty, framed) {
+          if (!prod || !Array.isArray(prod.variations) || !prod.variations.length) return null;
+          for (var i = 0; i < prod.variations.length; i++) {
+            var v = prod.variations[i];
+            var a = v && v.attributes ? v.attributes : {};
+            if (a.attribute_pa_size === size && a.attribute_pa_quantity === qty && a.attribute_pa_framed === framed) return v;
+          }
+          return null;
+        }
+
+        function syncBatchFrameColor() {
+          if (!batchFramed || !batchFrameWrap) return;
+          var on = batchFramed.value === 'yes';
+          batchFrameWrap.style.visibility = on ? 'visible' : 'hidden';
+          batchFrameWrap.style.pointerEvents = on ? 'auto' : 'none';
+        }
+
+        async function addPoolToCart() {
+          var ids = getPoolArray();
+          if (!ids.length || !batchAdd) return;
+          var oldText = batchAdd.textContent;
+          batchAdd.disabled = true;
+          var size = batchSize ? batchSize.value : 'a4';
+          var qty = batchQty ? batchQty.value : '1';
+          var framed = batchFramed ? batchFramed.value : 'no';
+          var frameColor = batchFrame ? batchFrame.value : 'wood';
+          for (var i = 0; i < ids.length; i++) {
+            var id = ids[i];
+            var prod = products[id] || products[String(id)];
+            if (!prod) continue;
+            batchAdd.textContent = 'Adding ' + (i + 1) + '/' + ids.length;
+            var body = new URLSearchParams();
+            body.append('product_id', String(id));
+            body.append('quantity', '1');
+            var v = findVariation(prod, size, qty, framed);
+            if (v && v.variation_id) {
+              body.append('variation_id', String(v.variation_id));
+              body.append('variation[attribute_pa_size]', size);
+              body.append('variation[attribute_pa_quantity]', qty);
+              body.append('variation[attribute_pa_framed]', framed);
+            } else {
+              body.append('attribute_pa_size', size);
+              body.append('attribute_pa_quantity', qty);
+              body.append('attribute_pa_framed', framed);
+            }
+            if (framed === 'yes' && frameColor) body.append('ehden365_frame_color', frameColor);
+            try {
+              await fetch('/?wc-ajax=add_to_cart', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+                body: body.toString(),
+                credentials: 'same-origin'
+              });
+            } catch (e) {}
+          }
+          batchAdd.textContent = oldText;
+          window.location.href = '/cart/';
+        }
+
+        function openTab(name) {
+          tabPanels.forEach(function (p) { p.classList.toggle('is-open', p.getAttribute('data-tab-panel') === name); });
+          tabHandles.forEach(function (h) { h.classList.toggle('is-active', h.getAttribute('data-tab-target') === name); });
+          localStorage.setItem(keyTab, name);
+        }
+
+        function closeTab(name) {
+          tabPanels.forEach(function (p) { if (p.getAttribute('data-tab-panel') === name) p.classList.remove('is-open'); });
+          tabHandles.forEach(function (h) { if (h.getAttribute('data-tab-target') === name) h.classList.remove('is-active'); });
+          localStorage.setItem(keyTab, '');
+        }
+
+        picks.forEach(function (p) {
+          p.addEventListener('change', function () {
+            var id = String(p.getAttribute('data-product-id') || '');
+            if (!id) return;
+            if (p.checked) {
+              poolIds.add(id);
+              seenIds.delete(id);
+              curationCurrentId = id;
+            } else {
+              poolIds.delete(id);
+              if (curationCurrentId === id) curationCurrentId = '';
+            }
+            savePool();
+            saveSeen();
+            syncPoolState();
+            if (p.checked) openPoolItem(id, 'curation');
+          });
+        });
+
+        tabHandles.forEach(function (h) {
+          h.addEventListener('click', function () {
+            var t = h.getAttribute('data-tab-target') || '';
+            if (!t) return;
+            var panel = document.querySelector('.ehden365-tab-panel[data-tab-panel="' + t + '"]');
+            if (panel && panel.classList.contains('is-open')) closeTab(t); else openTab(t);
+          });
+        });
+
+        tabCloseBtns.forEach(function (b) {
+          b.addEventListener('click', function () {
+            var t = b.getAttribute('data-close-panel') || '';
+            if (!t) return;
+            closeTab(t);
+          });
+        });
+
+        if (poolList) {
+          poolList.addEventListener('click', function (e) {
+            var t = e.target;
+            if (!t) return;
+            var openId = t.getAttribute('data-pool-open');
+            var removeId = t.getAttribute('data-pool-remove');
+            if (openId) {
+              openPoolItem(openId);
+            } else if (removeId) {
+              poolIds.delete(String(removeId));
+              seenIds.add(String(removeId));
+              savePool();
+              saveSeen();
+              syncPoolState();
+            }
+          });
+        }
+
+        if (previewFirst) {
+          previewFirst.addEventListener('click', function () {
+            var ids = getPoolArray();
+            if (!ids.length) return;
+            openPoolItem(ids[0]);
+          });
+        }
+
+        if (clearPool) {
+          clearPool.addEventListener('click', function () {
+            poolIds.clear();
+            curationCurrentId = '';
+            savePool();
+            syncPoolState();
+          });
+        }
+
+        if (curationKeep) {
+          curationKeep.addEventListener('click', function () {
+            if (curationCurrentId) {
+              poolIds.add(String(curationCurrentId));
+              seenIds.delete(String(curationCurrentId));
+              savePool();
+              saveSeen();
+              syncPoolState();
+            }
+            if (window.ehden365CloseModal) window.ehden365CloseModal();
+          });
+        }
+        if (curationDrop) {
+          curationDrop.addEventListener('click', function () {
+            if (curationCurrentId) {
+              poolIds.delete(String(curationCurrentId));
+              seenIds.add(String(curationCurrentId));
+              savePool();
+              saveSeen();
+              syncPoolState();
+            }
+            curationCurrentId = '';
+            if (window.ehden365CloseModal) window.ehden365CloseModal();
+          });
+        }
+
+        if (batchFramed) batchFramed.addEventListener('change', syncBatchFrameColor);
+        if (batchAdd) batchAdd.addEventListener('click', addPoolToCart);
+
+        slider.addEventListener('input', apply);
+        syncBatchFrameColor();
+        syncPoolState();
+        apply();
+        var savedTab = localStorage.getItem(keyTab) || 'explore';
+        if (savedTab === 'explore' || savedTab === 'decide' || savedTab === 'buy') openTab(savedTab); else openTab('explore');
+      })();
+    </script>
+    <?php
+
+    return ob_get_clean();
+});

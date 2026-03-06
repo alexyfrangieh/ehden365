@@ -1,0 +1,2 @@
+[21-Feb-2026 01:52:00 UTC] PHP Warning:  Undefined property: WP_Ajax_Upgrader_Skin::$api in /home1/pbcgzjte/public_html/website_5284558c/wp-admin/includes/class-theme-upgrader.php on line 160
+[21-Feb-2026 01:52:01 UTC] PHP Warning:  Undefined array key "action" in /home1/pbcgzjte/public_html/website_5284558c/wp-content/plugins/woocommerce/src/Blocks/Patterns/PTKPatternsStore.php on line 178

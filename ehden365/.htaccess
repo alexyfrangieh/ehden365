@@ -1,3 +1,12 @@
+# BEGIN EH365_FORCE_HTTPS
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://ehden365.com%{REQUEST_URI} [L,R=301]
+</IfModule>
+# END EH365_FORCE_HTTPS
+
 # BEGIN Newfold Headers
 <IfModule mod_headers.c>
 	Header set X-Newfold-Cache-Level "2"

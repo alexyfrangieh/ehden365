@@ -494,13 +494,13 @@ add_filter('the_content', function ($content) {
     if (!in_the_loop() || !is_main_query()) {
         return $content;
     }
-
-    $header_copy = do_shortcode('[ehden365_animation_studio]');
-    if ($header_copy === '') {
+    // Deprecated: header animation moved to the wall first-load splash.
+    $enabled = (bool) apply_filters('ehden365_moments_header_animation_enabled', false);
+    if (!$enabled) {
         return $content;
     }
-
-    return '<div class="ehden365-moments-header-copy">' . $header_copy . '</div>' . $content;
+    $header_copy = do_shortcode('[ehden365_animation_studio]');
+    return $header_copy !== '' ? ('<div class="ehden365-moments-header-copy">' . $header_copy . '</div>' . $content) : $content;
 }, 12);
 
 add_filter('woocommerce_add_cart_item_data', function ($cart_item_data, $product_id, $variation_id) {
@@ -725,7 +725,7 @@ add_action('wp_enqueue_scripts', function () {
 .ehden365-modal__meta-row:last-child { margin-bottom:0; }
 .ehden365-modal__meta-key { color:#666; margin-right:4px; }
 .ehden365-weather-chip { display:inline-flex; align-items:center; gap:5px; font-weight:600; }
-.ehden365-weather-icon { width:18px; height:18px; display:inline-block; object-fit:contain; }
+.ehden365-weather-icon { width:18px; height:18px; display:inline-flex; align-items:center; justify-content:center; font-size:16px; line-height:1; }
 .ehden365-share-menu { border:1px solid #ddd; padding:6px; }
 .ehden365-share-menu__title { font-size:10px; color:#555; margin-bottom:4px; text-transform:uppercase; letter-spacing:.04em; }
 .ehden365-share-list { display:flex; flex-wrap:wrap; gap:4px; }
@@ -778,6 +778,7 @@ CSS;
   var priceEl = document.getElementById('ehden365-modal-price');
   var buyEl = document.getElementById('ehden365-modal-buy');
   var shareEl = document.getElementById('ehden365-modal-share');
+  var shareDetailsEl = document.getElementById('ehden365-share-dropup');
   var shareMenuEl = document.getElementById('ehden365-share-menu');
   var metaEl = document.getElementById('ehden365-modal-meta');
   var alongWithEl = document.getElementById('ehden365-along-with');
@@ -786,16 +787,17 @@ CSS;
   var panelEl = modal ? modal.querySelector('.ehden365-modal__panel') : null;
   var mediaEl = modal ? modal.querySelector('.ehden365-modal__media') : null;
   var controlsEl = modal ? modal.querySelector('.ehden365-modal__controls') : null;
-  if (!modal || !imgEl || !titleEl || !sizeEl || !qtyEl || !framedEl || !priceEl || !buyEl || !shareEl || !shareMenuEl) return;
+  var curationEl = document.getElementById('ehden365-curation-actions');
+  if (!modal || !imgEl || !titleEl || !sizeEl || !qtyEl || !framedEl || !priceEl || !buyEl || !shareMenuEl) return;
 
   var current = null;
+  var modalMode = 'default';
   var activeSharePlatforms = ['whatsapp','facebook'];
   var frameColorLabels = { wood:'Wood', black:'Black', brown:'Brown' };
   var frameColorOrder = ['wood', 'black', 'brown'];
   var defaultSizeValues = ['a4'];
   var defaultQtyValues = ['1'];
   var defaultFramedValues = ['no'];
-  var weatherIconBase = '/wp-content/mu-plugins/ehden365-weather-icons';
   function uniqueAttrValues(variations, key){ var s = new Set(); variations.forEach(function(v){ if(v&&v.attributes&&v.attributes[key]) s.add(v.attributes[key]); }); return Array.from(s); }
   function fillSelect(el, values, labels, defaultValue){ if(!el) return; el.innerHTML=''; values.forEach(function(v){ var o=document.createElement('option'); var key=String(v||'').trim(); o.value=key; o.textContent=(labels&&labels[key])?labels[key]:(key||'n/a'); el.appendChild(o); }); if(defaultValue && values.indexOf(defaultValue)!==-1){ el.value=defaultValue; } }
   function orderedFramedValues(values){ var out=[]; if(values.indexOf('no')!==-1) out.push('no'); if(values.indexOf('yes')!==-1) out.push('yes'); values.forEach(function(v){ if(out.indexOf(v)===-1) out.push(v); }); return out; }
@@ -809,6 +811,29 @@ CSS;
       panelEl.style.width = '';
       panelEl.style.height = '';
       panelEl.style.maxHeight = '';
+      mediaEl.style.height = '';
+      return;
+    }
+    if(document.body && document.body.classList && document.body.classList.contains('ehden365-wall-page')){
+      var styleW = window.getComputedStyle(panelEl);
+      var gapW = parseFloat(styleW.columnGap || styleW.gap || '0') || 0;
+      var padXW = (parseFloat(styleW.paddingLeft || '0') || 0) + (parseFloat(styleW.paddingRight || '0') || 0);
+      var padYW = (parseFloat(styleW.paddingTop || '0') || 0) + (parseFloat(styleW.paddingBottom || '0') || 0);
+      var maxPanelW = Math.floor(window.innerWidth * 0.98);
+      var maxPanelH = Math.floor(window.innerHeight * 0.94);
+      var maxMediaW = Math.max(260, maxPanelW - padXW);
+      var maxMediaH = Math.max(220, maxPanelH - padYW);
+      var ratioW = 3 / 2;
+      if(imgEl && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0){
+        ratioW = imgEl.naturalWidth / imgEl.naturalHeight;
+      }
+      var mediaW = Math.min(maxMediaW, Math.floor(maxMediaH * ratioW));
+      if(!(mediaW > 0)){ mediaW = maxMediaW; }
+      var mediaH = Math.floor(mediaW / ratioW);
+      mediaEl.style.height = mediaH + 'px';
+      panelEl.style.width = (mediaW + padXW) + 'px';
+      panelEl.style.height = (mediaH + padYW) + 'px';
+      panelEl.style.maxHeight = 'none';
       return;
     }
     panelEl.style.maxHeight = 'none';
@@ -835,49 +860,75 @@ CSS;
   }
   function weatherIconInfo(code){
     var c = parseInt(code, 10);
-    if (isNaN(c)) return { icon: 'cloudy.svg', label: 'Unknown' };
-    if (c === 0) return { icon: 'clear-day.svg', label: 'Clear sky' };
-    if (c === 1 || c === 2) return { icon: 'partly-cloudy-day.svg', label: 'Partly cloudy' };
-    if (c === 3) return { icon: 'overcast.svg', label: 'Overcast' };
-    if (c === 45 || c === 48) return { icon: 'fog.svg', label: 'Fog' };
-    if (c === 51 || c === 53 || c === 55 || c === 56 || c === 57) return { icon: 'drizzle.svg', label: 'Drizzle' };
-    if (c === 61 || c === 63 || c === 65 || c === 80 || c === 81 || c === 82) return { icon: 'rain.svg', label: 'Rain' };
-    if (c === 66 || c === 67) return { icon: 'sleet.svg', label: 'Freezing rain' };
-    if (c === 71 || c === 73 || c === 75 || c === 77 || c === 85 || c === 86) return { icon: 'snow.svg', label: 'Snow' };
-    if (c === 95 || c === 96 || c === 99) return { icon: 'thunderstorms.svg', label: 'Thunderstorm' };
-    return { icon: 'cloudy.svg', label: 'Cloudy' };
+    if (isNaN(c)) return { glyph: '◌', label: 'Unknown' };
+    if (c === 0) return { glyph: '☀', label: 'Clear sky' };
+    if (c === 1 || c === 2) return { glyph: '⛅', label: 'Partly cloudy' };
+    if (c === 3) return { glyph: '☁', label: 'Overcast' };
+    if (c === 45 || c === 48) return { glyph: '〰', label: 'Fog' };
+    if (c === 51 || c === 53 || c === 55 || c === 56 || c === 57) return { glyph: '🌦', label: 'Drizzle' };
+    if (c === 61 || c === 63 || c === 65 || c === 80 || c === 81 || c === 82) return { glyph: '🌧', label: 'Rain' };
+    if (c === 66 || c === 67) return { glyph: '🌨', label: 'Freezing rain' };
+    if (c === 71 || c === 73 || c === 75 || c === 77 || c === 85 || c === 86) return { glyph: '❄', label: 'Snow' };
+    if (c === 95 || c === 96 || c === 99) return { glyph: '⛈', label: 'Thunderstorm' };
+    return { glyph: '☁', label: 'Cloudy' };
+  }
+  function parseCaptureDate(raw){
+    if(!raw) return null;
+    var s = String(raw).trim();
+    if(!s) return null;
+    if(/^\d{4}:\d{2}:\d{2}/.test(s)){
+      s = s.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3');
+    }
+    if(/([+-]\d{2})$/.test(s)){
+      s = s + ':00';
+    }
+    var d = new Date(s);
+    if(isNaN(d.getTime())) return null;
+    return d;
+  }
+  function formatCaptureDate(raw){
+    var d = parseCaptureDate(raw);
+    if(!d) return '';
+    return d.toLocaleDateString(undefined, { month: 'long' });
+  }
+  function formatCaptureTime(raw){
+    var d = parseCaptureDate(raw);
+    if(!d) return '';
+    return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g,'').toLowerCase();
+  }
+  function formatTemp(v){
+    var n = Number(v);
+    if (isNaN(n)) return '';
+    return Math.round(n) + 'C';
   }
   function renderMeta(){
     if(!metaEl || !current) return;
     var w = current.weather || {};
-    var q = current.quantization || {};
     var hasWeather = Object.keys(w).length > 0;
-    var hasQ = Object.keys(q).length > 0;
-    if(!hasWeather && !hasQ){
+    var captureRaw = current.capture_timestamp || current.capture || '';
+    var captureDate = formatCaptureDate(captureRaw);
+    var captureTime = formatCaptureTime(captureRaw);
+    if(!hasWeather && !captureDate && !captureTime){
       metaEl.hidden = true;
       metaEl.innerHTML = '';
       return;
     }
-    var weatherRow = '';
+    var parts = [];
+    if(captureDate) parts.push(captureDate);
+    if(captureTime) parts.push(captureTime);
     if(hasWeather){
       var wx = weatherIconInfo(w.weather_code);
-      weatherRow = '<div class="ehden365-modal__meta-row">'
-        + '<span class="ehden365-weather-chip"><img class="ehden365-weather-icon" src="' + weatherIconBase + '/' + wx.icon + '" alt="' + wx.label + '" /><span>' + wx.label + '</span></span>'
-        + '<span><span class="ehden365-modal__meta-key">Temp:</span>' + fmtNum(w.temperature_c, ' C') + '</span>'
-        + '<span><span class="ehden365-modal__meta-key">Humidity:</span>' + fmtNum(w.humidity_percent, '%') + '</span>'
-        + '<span><span class="ehden365-modal__meta-key">Precip:</span>' + fmtNum(w.precipitation_mm, ' mm') + '</span>'
-        + '<span><span class="ehden365-modal__meta-key">Wind:</span>' + fmtNum(w.wind_speed_kmh, ' km/h') + '</span>'
-      + '</div>';
+      if(wx.label) parts.push(wx.label.toLowerCase());
+      var temp = formatTemp(w.temperature_c);
+      if(temp) parts.push(temp);
     }
-    var quantRow = '';
-    if(hasQ){
-      quantRow = '<div class="ehden365-modal__meta-row">'
-        + '<span><span class="ehden365-modal__meta-key">Quant 3bit:</span>' + (q['3bit'] || 'n/a') + '</span>'
-        + '<span><span class="ehden365-modal__meta-key">Quant 4bit:</span>' + (q['4bit'] || 'n/a') + '</span>'
-        + '<span><span class="ehden365-modal__meta-key">Quant 6bit:</span>' + (q['6bit'] || 'n/a') + '</span>'
-      + '</div>';
+    var text = parts.join(', ');
+    if(!text){
+      metaEl.hidden = true;
+      metaEl.innerHTML = '';
+      return;
     }
-    metaEl.innerHTML = weatherRow + quantRow;
+    metaEl.innerHTML = '<div class="ehden365-modal__meta-row"><span>' + text + '</span></div>';
     metaEl.hidden = false;
   }
   function enc(v){ return encodeURIComponent(v || ''); }
@@ -924,9 +975,11 @@ CSS;
     document.body.removeChild(temp);
   }
 
-  function openModal(productId){
+  function openModal(productId, options){
+    options = options || {};
     var prod = products[String(productId)] || products[productId];
     if(!prod) return;
+    modalMode = options.mode === 'curation' ? 'curation' : 'default';
     current = prod;
     imgEl.src = prod.image || prod.thumb || '';
     titleEl.textContent = prod.title || '';
@@ -941,14 +994,17 @@ CSS;
     updatePrice();
     renderMeta();
     renderAlongWith();
-    shareMenuEl.hidden = true;
-    shareMenuEl.innerHTML = '';
+    renderShareMenu();
+    shareMenuEl.hidden = false;
+    if(shareDetailsEl){ shareDetailsEl.open = false; }
+    if(controlsEl){ controlsEl.style.display = (modalMode === 'curation') ? 'none' : ''; }
+    if(curationEl){ curationEl.hidden = modalMode !== 'curation'; }
     modal.classList.add('is-open');
     modal.setAttribute('aria-hidden','false');
     requestAnimationFrame(function(){ syncPanelSize(); requestAnimationFrame(syncPanelSize); });
   }
 
-  function closeModal(){ modal.classList.remove('is-open'); modal.setAttribute('aria-hidden','true'); if(metaEl){ metaEl.hidden = true; } shareMenuEl.hidden = true; if(alongWithEl){ alongWithEl.hidden = true; } if(panelEl){ panelEl.style.width = ''; panelEl.style.height = ''; panelEl.style.maxHeight = ''; } }
+  function closeModal(){ modal.classList.remove('is-open'); modal.setAttribute('aria-hidden','true'); modalMode='default'; if(metaEl){ metaEl.hidden = true; } if(shareDetailsEl){ shareDetailsEl.open = false; } if(alongWithEl){ alongWithEl.hidden = true; } if(controlsEl){ controlsEl.style.display = ''; } if(curationEl){ curationEl.hidden = true; } if(panelEl){ panelEl.style.width = ''; panelEl.style.height = ''; panelEl.style.maxHeight = ''; } }
   document.querySelectorAll('.ehden365-open-modal').forEach(function(btn){ btn.addEventListener('click', function(e){ e.preventDefault(); openModal(btn.getAttribute('data-product-id')); }); });
   modal.addEventListener('click', function(e){ if(e.target && e.target.getAttribute('data-close')==='1') closeModal(); });
   document.addEventListener('keydown', function(e){ if(e.key==='Escape' && modal.classList.contains('is-open')) closeModal(); });
@@ -958,21 +1014,19 @@ CSS;
   qtyEl.addEventListener('change', updatePrice);
   framedEl.addEventListener('change', function(){ syncFrameColorVisibility(); updatePrice(); });
   document.querySelectorAll('.ehden365-pick').forEach(function(cb){ cb.addEventListener('change', function(){ if(modal.classList.contains('is-open')) renderAlongWith(); }); });
-  shareEl.addEventListener('click', function(){
-    if(!current) return;
-    var url = current.url || window.location.href;
-    var title = current.title || 'Wamda';
-    if (navigator.share) {
-      navigator.share({ title: title, text: title, url: url }).catch(function(){});
-      return;
-    }
-    if (shareMenuEl.hidden) {
+  if(shareEl){
+    shareEl.addEventListener('click', function(){
+      if(!current) return;
+      var url = current.url || window.location.href;
+      var title = current.title || 'Wamda';
+      if (navigator.share) {
+        navigator.share({ title: title, text: title, url: url }).catch(function(){});
+        return;
+      }
       renderShareMenu();
       shareMenuEl.hidden = false;
-    } else {
-      shareMenuEl.hidden = true;
-    }
-  });
+    });
+  }
   shareMenuEl.addEventListener('click', function(e){
     var t = e.target;
     if (!t || !t.classList || !t.classList.contains('ehden365-share-copy')) return;
@@ -1006,6 +1060,8 @@ CSS;
       .then(function(){ window.location.href='/cart/'; })
       .catch(function(){ window.location.href='/cart/'; });
   });
+  window.ehden365OpenModal = openModal;
+  window.ehden365CloseModal = closeModal;
 })();
 JS;
 
