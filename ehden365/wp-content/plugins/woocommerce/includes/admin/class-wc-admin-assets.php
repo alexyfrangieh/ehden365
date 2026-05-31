@@ -534,10 +534,7 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 					'wc-admin-order-meta-boxes',
 					'woocommerce_admin_meta_boxes_order',
 					array(
-						'countries'              => wp_json_encode(
-							array_merge( WC()->countries->get_allowed_country_states(), WC()->countries->get_shipping_country_states() ),
-							JSON_HEX_TAG | JSON_UNESCAPED_SLASHES
-						),
+						'countries'              => wp_json_encode( array_merge( WC()->countries->get_allowed_country_states(), WC()->countries->get_shipping_country_states() ) ),
 						'i18n_select_state_text' => esc_attr__( 'Select an option&hellip;', 'woocommerce' ),
 						'default_country'        => isset( $default_location['country'] ) ? $default_location['country'] : '',
 						'default_state'          => isset( $default_location['state'] ) ? $default_location['state'] : '',
@@ -742,10 +739,7 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 					'wc-users',
 					'wc_users_params',
 					array(
-						'countries'              => wp_json_encode(
-							array_merge( WC()->countries->get_allowed_country_states(), WC()->countries->get_shipping_country_states() ),
-							JSON_HEX_TAG | JSON_UNESCAPED_SLASHES
-						),
+						'countries'              => wp_json_encode( array_merge( WC()->countries->get_allowed_country_states(), WC()->countries->get_shipping_country_states() ) ),
 						'i18n_select_state_text' => esc_attr__( 'Select an option&hellip;', 'woocommerce' ),
 					)
 				);
@@ -793,7 +787,7 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 
 				wp_add_inline_script(
 					'wc-admin-app',
-					'window.wcMarketplace = ' . wp_json_encode( array( 'promotions' => $promotions ), JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ),
+					'window.wcMarketplace = ' . wp_json_encode( array( 'promotions' => $promotions ) ),
 					'before'
 				);
 			}

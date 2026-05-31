@@ -6,62 +6,63 @@ namespace Automattic\WooCommerce\Blocks\Utils;
 
 use InvalidArgumentException;
 use Automattic\WooCommerce\Blocks\Package;
-use Automattic\WooCommerce\Blocks\Domain\Services\Hydration;
+use Automattic\WooCommerce\StoreApi\StoreApi;
+use Automattic\WooCommerce\StoreApi\SchemaController;
+use Automattic\WooCommerce\StoreApi\Utilities\CartController;
+use Automattic\WooCommerce\StoreApi\Schemas\V1\CartSchema;
 
 /**
  * Manages the registration of interactivity config and state that is commonly shared by WooCommerce blocks.
- * Initialization only happens on the first call to load_store_config.
- *
- * This is a private API and may change in future versions.
+ * Initialization only happens on the first call to initialize_shared_config.
+ * Intended to be used as a singleton.
  */
-class BlocksSharedState {
+trait BlocksSharedState {
 
 	/**
 	 * The consent statement for using private APIs of this class.
 	 *
 	 * @var string
 	 */
-	private static string $consent_statement = 'I acknowledge that using private APIs means my theme or plugin will inevitably break in the next version of WooCommerce';
+	private static $consent_statement = 'I acknowledge that using private APIs means my theme or plugin will inevitably break in the next version of WooCommerce';
 
 	/**
 	 * The namespace for the config.
 	 *
 	 * @var string
 	 */
-	private static string $settings_namespace = 'woocommerce';
+	private static $settings_namespace = 'woocommerce';
 
 	/**
 	 * Whether the core config has been registered.
 	 *
-	 * @var bool
+	 * @var boolean
 	 */
-	private static bool $core_config_registered = false;
+	private static $core_config_registered = false;
 
 	/**
 	 * Cart state.
 	 *
-	 * @var array|null
+	 * @var mixed
 	 */
-	private static ?array $blocks_shared_cart_state = null;
+	private static $blocks_shared_cart_state;
 
 	/**
-	 * Prevent caching on certain pages.
-	 *
-	 * @return void
+	 * Prevent caching on certain pages
 	 */
-	private static function prevent_cache(): void {
+	private static function prevent_cache() {
 		\WC_Cache_Helper::set_nocache_constants();
 		nocache_headers();
 	}
 
+
 	/**
 	 * Check that the consent statement was passed.
 	 *
-	 * @param string $consent_statement The consent statement string.
+	 * @param string $consent_statement - The consent statement string.
 	 * @return true
-	 * @throws InvalidArgumentException If the statement does not match.
+	 * @throws \InvalidArgumentException - If the statement does not match the class consent statement string.
 	 */
-	private static function check_consent( string $consent_statement ): bool {
+	private static function check_consent( $consent_statement ) {
 		if ( $consent_statement !== self::$consent_statement ) {
 			throw new InvalidArgumentException( 'This method cannot be called without consenting the API may change.' );
 		}
@@ -70,13 +71,11 @@ class BlocksSharedState {
 	}
 
 	/**
-	 * Load store config (currency, locale, core data) into interactivity config.
+	 * Initialize the shared core config.
 	 *
-	 * @param string $consent_statement The consent statement string.
-	 * @return void
-	 * @throws InvalidArgumentException If consent statement doesn't match.
+	 * @param string $consent_statement - The consent statement string.
 	 */
-	public static function load_store_config( string $consent_statement ): void {
+	public function initialize_shared_config( $consent_statement ) {
 		self::check_consent( $consent_statement );
 
 		if ( self::$core_config_registered ) {
@@ -91,21 +90,27 @@ class BlocksSharedState {
 	}
 
 	/**
-	 * Load cart state into interactivity state.
+	 * Initialize interactivity state for cart that is needed by multiple blocks.
 	 *
-	 * @param string $consent_statement The consent statement string.
+	 * @param string $consent_statement - The consent statement string.
 	 * @return void
-	 * @throws InvalidArgumentException If consent statement doesn't match.
 	 */
-	public static function load_cart_state( string $consent_statement ): void {
+	public function register_cart_interactivity( $consent_statement ) {
 		self::check_consent( $consent_statement );
 
 		if ( null === self::$blocks_shared_cart_state ) {
 			$cart_exists       = isset( WC()->cart );
 			$cart_has_contents = $cart_exists && ! WC()->cart->is_empty();
 			if ( $cart_exists ) {
-				$cart_response                  = Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/cart' );
-				self::$blocks_shared_cart_state = $cart_response['body'] ?? array();
+				$cart_controller = new CartController();
+				$cart_object     = $cart_controller->get_cart_for_response();
+
+				$store_api         = Package::container()->get( StoreApi::class );
+				$schema_controller = $store_api->container()->get( SchemaController::class );
+				$cart_schema       = $schema_controller->get( CartSchema::IDENTIFIER );
+				$cart_response     = $cart_schema->get_item_response( $cart_object );
+
+				self::$blocks_shared_cart_state = $cart_response;
 			} else {
 				self::$blocks_shared_cart_state = array();
 			}
@@ -131,10 +136,10 @@ class BlocksSharedState {
 	 *
 	 * @return array
 	 */
-	private static function get_core_data(): array {
-		return array(
+	private static function get_core_data() {
+		return [
 			'isBlockTheme' => wp_is_block_theme(),
-		);
+		];
 	}
 
 	/**
@@ -142,11 +147,11 @@ class BlocksSharedState {
 	 *
 	 * @return array
 	 */
-	private static function get_currency_data(): array {
+	private static function get_currency_data() {
 		$currency = get_woocommerce_currency();
 
-		return array(
-			'currency' => array(
+		return [
+			'currency' => [
 				'code'              => $currency,
 				'precision'         => wc_get_price_decimals(),
 				'symbol'            => html_entity_decode( get_woocommerce_currency_symbol( $currency ) ),
@@ -154,8 +159,8 @@ class BlocksSharedState {
 				'decimalSeparator'  => wc_get_price_decimal_separator(),
 				'thousandSeparator' => wc_get_price_thousand_separator(),
 				'priceFormat'       => html_entity_decode( get_woocommerce_price_format() ),
-			),
-		);
+			],
+		];
 	}
 
 	/**
@@ -163,26 +168,24 @@ class BlocksSharedState {
 	 *
 	 * @return array
 	 */
-	private static function get_locale_data(): array {
+	private static function get_locale_data() {
 		global $wp_locale;
 
-		return array(
-			'locale' => array(
+		return [
+			'locale' => [
 				'siteLocale'    => get_locale(),
 				'userLocale'    => get_user_locale(),
 				'weekdaysShort' => array_values( $wp_locale->weekday_abbrev ),
-			),
-		);
+			],
+		];
 	}
 
 	/**
-	 * Load placeholder image into interactivity config.
+	 * Add placeholder image.
 	 *
-	 * @param string $consent_statement The consent statement string.
-	 * @return void
-	 * @throws InvalidArgumentException If consent statement doesn't match.
+	 * @param string $consent_statement - The consent statement string.
 	 */
-	public static function load_placeholder_image( string $consent_statement ): void {
+	public function placeholder_image( $consent_statement ) {
 		self::check_consent( $consent_statement );
 
 		wp_interactivity_config(

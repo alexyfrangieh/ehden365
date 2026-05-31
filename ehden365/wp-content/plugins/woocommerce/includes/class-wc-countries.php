@@ -1733,19 +1733,10 @@ class WC_Countries {
 		// Prepend field keys.
 		$address_fields = array();
 
-		// Convert type prefix (e.g., 'billing_' or 'shipping_') to address type for autocomplete (e.g., 'billing' or 'shipping').
-		$address_type = rtrim( $type, '_' );
-
 		foreach ( $fields as $key => $value ) {
 			if ( 'state' === $key ) {
 				$value['country_field'] = $type . 'country';
 				$value['country']       = $country;
-			}
-			// Prefix autocomplete value with section and address type per HTML spec.
-			// Format: section-<name> [shipping|billing] <autofill-field>
-			// e.g., 'address-level1' becomes 'section-billing billing address-level1'.
-			if ( ! empty( $value['autocomplete'] ) ) {
-				$value['autocomplete'] = 'section-' . $address_type . ' ' . $address_type . ' ' . $value['autocomplete'];
 			}
 			$address_fields[ $type . $key ] = $value;
 		}
@@ -1759,7 +1750,7 @@ class WC_Countries {
 					'type'         => 'tel',
 					'class'        => array( 'form-row-wide' ),
 					'validate'     => array( 'phone' ),
-					'autocomplete' => 'section-' . $address_type . ' ' . $address_type . ' tel',
+					'autocomplete' => 'tel',
 					'priority'     => 100,
 				);
 			}
@@ -1769,7 +1760,7 @@ class WC_Countries {
 				'type'         => 'email',
 				'class'        => array( 'form-row-wide' ),
 				'validate'     => array( 'email' ),
-				'autocomplete' => 'section-' . $address_type . ' ' . $address_type . ' email',
+				'autocomplete' => 'email',
 				'priority'     => 110,
 			);
 		}

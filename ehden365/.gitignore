@@ -1,0 +1,7 @@
+wp-config.php
+wp-content/uploads/2026/
+error_log
+.cache/
+*.bak*
+*.checkpoint*
+node_modules/

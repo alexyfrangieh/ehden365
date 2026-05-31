@@ -935,7 +935,7 @@ CSS;
   function shareTargets(url, title){
     return {
       copy: { label:'Copy link', href:'#' },
-      whatsapp: { label:'WhatsApp', href:'https://wa.me/?text=' + enc(title + ' ' + url) },
+      whatsapp: { label:'WhatsApp', href:'https://wa.me/9613001011?text=' + enc(title + ' ' + url) },
       facebook: { label:'Facebook', href:'https://www.facebook.com/sharer/sharer.php?u=' + enc(url) },
       x: { label:'X', href:'https://twitter.com/intent/tweet?url=' + enc(url) + '&text=' + enc(title) },
       telegram: { label:'Telegram', href:'https://t.me/share/url?url=' + enc(url) + '&text=' + enc(title) },

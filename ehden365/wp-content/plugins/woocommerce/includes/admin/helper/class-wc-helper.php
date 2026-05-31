@@ -7,6 +7,7 @@
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Admin\PluginsHelper;
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Admin\Notes\Note;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -813,6 +814,7 @@ class WC_Helper {
 		if (
 			( 'woocommerce_page_wc-addons' === $current_screen->id ||
 			'woocommerce_page_wc-admin' === $current_screen->id ) &&
+			FeaturesUtil::feature_is_enabled( 'marketplace' ) &&
 			(
 				false === empty( $redirect_admin_url ) ||
 				false === empty( $install_product_key )
@@ -1185,7 +1187,6 @@ class WC_Helper {
 
 		self::_flush_subscriptions_cache();
 		self::_flush_updates_cache();
-		self::flush_product_usage_notice_rules_cache();
 
 		return $activated;
 	}
@@ -1309,8 +1310,6 @@ class WC_Helper {
 		}
 
 		self::_flush_subscriptions_cache();
-		self::_flush_updates_cache();
-		self::flush_product_usage_notice_rules_cache();
 
 		return $deactivated;
 	}
@@ -1842,17 +1841,15 @@ class WC_Helper {
 		try {
 			$request_uri = wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			$source      = '';
-			if ( false !== stripos( $request_uri, 'wc/v3/marketplace/refresh' ) ) :
-				$source = 'refresh-button';
-			elseif ( false !== stripos( $request_uri, 'my-subscriptions' ) ) :
+			if ( stripos( $request_uri, 'wc-addons' ) ) :
 				$source = 'my-subscriptions';
-			elseif ( false !== stripos( $request_uri, 'plugins.php' ) ) :
+			elseif ( stripos( $request_uri, 'plugins.php' ) ) :
 				$source = 'plugins';
-			elseif ( false !== stripos( $request_uri, 'wc-admin' ) ) :
+			elseif ( stripos( $request_uri, 'wc-admin' ) ) :
 				$source = 'inbox-notes';
-			elseif ( false !== stripos( $request_uri, 'admin-ajax.php' ) ) :
+			elseif ( stripos( $request_uri, 'admin-ajax.php' ) ) :
 				$source = 'heartbeat-api';
-			elseif ( false !== stripos( $request_uri, 'installer' ) ) :
+			elseif ( stripos( $request_uri, 'installer' ) ) :
 				$source = 'wccom-site-installer';
 			elseif ( defined( 'WP_CLI' ) && WP_CLI ) :
 				$source = 'wc-cli';

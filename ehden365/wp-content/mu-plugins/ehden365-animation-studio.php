@@ -51,10 +51,6 @@ function ehden365_animation_studio_frame_data() {
 
 function ehden365_overlay_trim_left_percent($overlay_index, $frame_count) {
     // Keep first overlay at 9% as requested; spread the rest over the frame count.
-    if ($overlay_index === 1) {
-        return 9;
-    }
-
     if ($frame_count <= 1) {
         return 0;
     }
@@ -261,7 +257,7 @@ function ehden365_render_animation_studio() {
 
     // Viewing window crop (param-ready).
     $view_crop_top_pct = 15;
-    $view_crop_bottom_pct = 30;
+    $view_crop_bottom_pct = 15;
 
     $section_style = sprintf(
         '--ehden365-crop-top-pct:%d; --ehden365-crop-bottom-pct:%d;',
@@ -277,7 +273,7 @@ function ehden365_render_animation_studio() {
         <p>
             Base is <strong>01jan.jpg</strong>. Overlays appear every <strong>2.5 seconds</strong>
             from February through December. Viewing window masks top <strong>15%</strong>
-            and bottom <strong>30%</strong> without stretching. When
+            and bottom <strong>15%</strong> without stretching. When
             December fills the viewport, it fades to signature, holds longer,
             then returns to full January and restarts.
         </p>
@@ -785,9 +781,9 @@ function ehden365_render_animation_studio() {
         var index = 0;
         var timer = null;
         var overlayTimers = [];
-        var LAYER_DELAY_MS = 2500;
+        var LAYER_DELAY_MS = 1500;
         var LAYER_FADE_MS = 900;
-        var HOLD_COMPLETE_MS = 0;
+        var HOLD_COMPLETE_MS = 2500;
         var SIGNATURE_FADE_MS = 1800;
         var SIGNATURE_HOLD_MS = 5000;
         var LOOP_RESTART_DELAY_MS = 1200;
@@ -831,7 +827,7 @@ function ehden365_render_animation_studio() {
 
         function applyViewportCrop() {
             var topPct = getCropValue('--ehden365-crop-top-pct', 15);
-            var bottomPct = getCropValue('--ehden365-crop-bottom-pct', 30);
+            var bottomPct = getCropValue('--ehden365-crop-bottom-pct', 15);
 
             if (topPct < 0) {
                 topPct = 0;

@@ -16,7 +16,7 @@ add_shortcode('ehden365_whatsapp_contact_lab', function () {
       <div class="ehden365-wa-grid">
         <label>
           WhatsApp Number (international, no +)
-          <input type="text" id="ehden-wa-number" value="96100000000" autocomplete="off" />
+          <input type="text" id="ehden-wa-number" value="9613001011" autocomplete="off" />
         </label>
 
         <label>
